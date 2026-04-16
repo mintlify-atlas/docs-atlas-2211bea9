@@ -1,0 +1,110 @@
+---
+title: "Set up a local KirinGo development environment"
+description: "Clone the repo, install dependencies, configure your Supabase and AI credentials, and run a full KirinGo instance on localhost:3000."
+---
+
+By the end of this guide you will have a fully functional KirinGo instance running at `http://localhost:3000`, connected to your own Supabase project and ready to use every AI feature — resume optimization, job matching, mock interviews, and real-time chat.
+
+## Prerequisites
+
+Before you begin, make sure you have the following:
+
+- **Node.js 18.0 or higher** — check with `node --version`
+- **A Supabase project** — see [Supabase Setup](/configuration/supabase-setup) for step-by-step instructions
+- **At least one AI API key** for the mock interview feature (ChatAnywhere, DeepSeek, or OpenAI all work)
+
+## Clone and Install
+
+```bash
+git clone https://github.com/hackdeacon/KirinGo.git
+cd KirinGo
+npm install
+```
+
+<Note>
+  If `npm install` times out due to network conditions in China, use the npmmirror registry instead:
+
+  ```bash
+  npm install --registry=https://registry.npmmirror.com
+  ```
+</Note>
+
+## Configure Environment
+
+Create a `.env` file in the project root and populate it with your credentials. The full template is shown below — only the Supabase variables and at least one AI interview key are required to get started.
+
+```bash
+# ========== Supabase (required) ==========
+VITE_SUPABASE_URL=https://your-project-id.supabase.co
+VITE_SUPABASE_ANON_KEY=your-anon-public-key
+
+# ========== AI Mock Interview (at least one group required) ==========
+# Priority: VITE_INTERVIEW_API_KEY > VITE_CHATANYWHERE_API_KEY > VITE_DEEPSEEK_API_KEY
+
+# Option 1 – ChatAnywhere (recommended)
+VITE_INTERVIEW_API_KEY=your-chatanywhere-api-key
+VITE_INTERVIEW_API_BASE_URL=https://api.chatanywhere.tech/v1
+VITE_INTERVIEW_MODEL=gpt-4o-mini
+
+# Option 2 – DeepSeek
+# VITE_DEEPSEEK_API_KEY=your-deepseek-key
+# VITE_DEEPSEEK_BASE_URL=https://api.deepseek.com/v1
+# VITE_DEEPSEEK_MODEL=deepseek-chat
+
+# Option 3 – OpenAI direct
+# VITE_INTERVIEW_API_KEY=your-openai-key
+# VITE_INTERVIEW_API_BASE_URL=https://api.openai.com/v1
+# VITE_INTERVIEW_MODEL=gpt-4o-mini
+```
+
+For a full description of every variable and what happens when values are missing, see [Environment Variables](/configuration/environment-variables).
+
+## Start the Dev Server
+
+```bash
+npm run dev
+```
+
+Vite will start the development server and print something like:
+
+```
+  VITE v8.0.0  ready in 300 ms
+
+  ➜  Local:   http://localhost:3000/
+  ➜  Network: http://192.168.1.100:3000/
+```
+
+Open `http://localhost:3000` in your browser. Register an account — if the dashboard loads and shows your profile, the Supabase connection is working correctly.
+
+<Note>
+  KirinGo intentionally uses port **3000** instead of Vite's default 5173. This is set in `vite.config.ts` (`server.port: 3000`) and must match the **Site URL** you configured in Supabase Authentication settings.
+</Note>
+
+## Other Useful Commands
+
+| Command | Description |
+|---|---|
+| `npm run build` | TypeScript type check + production build to `dist/` |
+| `npm run preview` | Serve the production build locally for testing |
+| `supabase functions serve optimizeResume --env-file .env` | Run a single Edge Function locally with your `.env` credentials |
+
+## Project Structure Quick Reference
+
+| Path | Purpose |
+|---|---|
+| `src/components/` | Reusable Vue components (PascalCase naming) |
+| `src/pages/` | Page-level components, organized by route |
+| `src/composables/` | Composition API utilities (`useToast`, `useRealtime`, etc.) |
+| `src/stores/` | Pinia state stores (auth, role, chat, theme) |
+| `src/lib/` | `database.ts` abstraction layer + Supabase client |
+| `src/types/` | All shared TypeScript types exported from `index.ts` |
+| `supabase/functions/` | Edge Functions (Deno runtime) for all AI features |
+
+<CardGroup cols={2}>
+  <Card title="Adding Features" icon="plus" href="/development/adding-features">
+    Add new pages, routes, Edge Functions, and database operations following KirinGo's conventions.
+  </Card>
+  <Card title="Troubleshooting" icon="wrench" href="/development/troubleshooting">
+    Fix the most common setup and runtime errors — CORS, auth triggers, AI 401s, and more.
+  </Card>
+</CardGroup>

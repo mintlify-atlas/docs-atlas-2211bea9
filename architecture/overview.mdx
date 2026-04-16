@@ -1,0 +1,191 @@
+---
+title: "KirinGo architecture and system design"
+description: "Vue 3 SPA on Vercel + Supabase backend (PostgreSQL with RLS, Auth, Realtime, Storage, Deno Edge Functions) + pgvector for semantic job-resume matching."
+---
+
+KirinGo is built as a full-stack serverless application. The frontend is a Vue 3 single-page application deployed as a static site on Vercel. The backend runs entirely on Supabase: a managed PostgreSQL database with Row Level Security, built-in authentication, file storage, real-time subscriptions, and Deno-based Edge Functions for AI workloads. All AI capabilities are powered by OpenAI-compatible APIs, with embeddings stored in PostgreSQL via the pgvector extension.
+
+## Frontend (Vue 3 + Vite)
+
+The frontend is written in TypeScript using Vue 3.5 with the Composition API and `<script setup>` syntax throughout. Vite 8 handles the build toolchain.
+
+**State and routing**
+
+- [Pinia](https://pinia.vuejs.org/) manages global state in Setup store style (`auth`, `chat`, `role`, `theme`).
+- Vue Router 4 handles client-side navigation. Every route uses dynamic imports for automatic code splitting per route:
+
+```typescript
+const Home = () => import('../pages/HomePage.vue')
+```
+
+**Styling**
+
+- Tailwind CSS 4 with a custom warm minimalist design system defined in `src/style.css`.
+- Lucide Vue provides icons. `marked` is used for Markdown rendering in AI interview responses.
+
+**Key source directories**
+
+| Directory | Purpose |
+|-----------|---------|
+| `src/components/` | Reusable Vue components (PascalCase naming) |
+| `src/pages/` | Page components organized by route |
+| `src/composables/` | Composition API utilities (`useRealtime`, `useToast`, etc.) |
+| `src/stores/` | Pinia state stores |
+| `src/lib/` | Database abstraction (`database.ts`), Supabase client, LLM streaming |
+
+## Backend (Supabase)
+
+Supabase provides the entire backend infrastructure without managing any servers.
+
+**PostgreSQL with Row Level Security**
+
+All 8 database tables have RLS enabled. Every query from the frontend is enforced at the database level, not in application code. Users can only read or write rows that a matching RLS policy permits.
+
+**Auth**
+
+Supabase Auth handles email/password registration and login. Optional third-party providers (Google, GitHub, etc.) are supported out of the box. On new user registration, a database trigger (`on_auth_user_created`) automatically creates a corresponding `profiles` row.
+
+**Storage**
+
+Two storage buckets handle file uploads:
+
+- `resumes` — private bucket for uploaded PDF resumes. Users can only access their own files.
+- `avatars` — public bucket for user and company avatars.
+
+**Realtime**
+
+Supabase Realtime broadcasts database change events to subscribed clients. KirinGo enables Realtime on two tables:
+
+- `messages` — new chat messages appear instantly in the recipient's browser.
+- `conversations` — unread counts and last-message previews update in real time.
+
+**Edge Functions**
+
+Six Deno-based Edge Functions run on Supabase infrastructure and handle all AI workloads. Each function verifies the caller's JWT before processing any request.
+
+## AI layer
+
+KirinGo integrates AI at two levels.
+
+**Server-side (Edge Functions → OpenAI)**
+
+Five Edge Functions call OpenAI GPT-4 (or compatible models) for structured AI tasks:
+
+- Resume parsing from extracted PDF text
+- Resume optimization with four-dimension scoring
+- Job description parsing and tag extraction
+- Resume-to-job match analysis
+- Chat reply suggestions
+
+**Client-side (browser → LLM provider)**
+
+The AI mock interview feature connects directly from the browser to an OpenAI-compatible API using Server-Sent Events for streaming. This avoids Edge Function execution limits and delivers a more responsive character-by-character output.
+
+**pgvector semantic search**
+
+The pgvector PostgreSQL extension stores 1536-dimension embeddings on both the `jobs` and `resumes` tables. A custom `match_jobs()` SQL function computes cosine similarity between a resume embedding and all active job embeddings, returning the top matches above a configurable similarity threshold.
+
+## Key data flows
+
+**Standard database request**
+
+<Steps>
+  <Step title="Browser makes a request">
+    The Vue frontend calls a function in `src/lib/database.ts` using the Supabase JS client.
+  </Step>
+  <Step title="Supabase enforces RLS">
+    The client sends the user's JWT automatically. PostgreSQL evaluates RLS policies before returning any rows.
+  </Step>
+  <Step title="Data returned to browser">
+    The typed response flows back through the database abstraction layer to the Vue component.
+  </Step>
+</Steps>
+
+**AI Edge Function request**
+
+<Steps>
+  <Step title="Browser calls an Edge Function">
+    The frontend sends a `POST` request with the user's JWT in the `Authorization` header.
+  </Step>
+  <Step title="JWT verification">
+    The Edge Function verifies the token with `supabase.auth.getUser(token)`. Unauthenticated requests receive a `401` immediately.
+  </Step>
+  <Step title="OpenAI API call">
+    The function calls the OpenAI API using the `OPENAI_API_KEY` secret stored in Supabase Secrets — never exposed to the browser.
+  </Step>
+  <Step title="Response returned">
+    The structured AI result is returned as JSON to the browser.
+  </Step>
+</Steps>
+
+**Realtime chat**
+
+<Steps>
+  <Step title="User A sends a message">
+    The frontend inserts a row into the `messages` table via the Supabase client.
+  </Step>
+  <Step title="Supabase broadcasts the event">
+    Supabase Realtime detects the INSERT and broadcasts it to all subscribers of that conversation channel.
+  </Step>
+  <Step title="User B receives the message">
+    User B's browser receives the event through the active WebSocket subscription and appends the message to the chat view in real time.
+  </Step>
+</Steps>
+
+## Architecture diagram
+
+```
+┌─────────────────────────────────────────────────────┐
+│                     Browser                         │
+│  Vue 3 SPA (Vite · Pinia · Vue Router · Tailwind)   │
+└───────────────┬───────────────────┬─────────────────┘
+                │ Supabase JS        │ SSE (interview)
+                ▼                   ▼
+┌──────────────────────┐   ┌──────────────────────────┐
+│   Supabase Platform  │   │  LLM Provider (direct)   │
+│                      │   │  OpenAI / DeepSeek /      │
+│  ┌────────────────┐  │   │  ChatAnywhere             │
+│  │  PostgreSQL    │  │   └──────────────────────────┘
+│  │  + RLS         │  │
+│  │  + pgvector    │  │
+│  └────────────────┘  │
+│  ┌────────────────┐  │
+│  │  Auth          │  │
+│  └────────────────┘  │
+│  ┌────────────────┐  │
+│  │  Storage       │  │
+│  │  resumes (pvt) │  │
+│  │  avatars (pub) │  │
+│  └────────────────┘  │
+│  ┌────────────────┐  │
+│  │  Realtime      │  │
+│  └────────────────┘  │
+│  ┌────────────────┐  │
+│  │  Edge Functions│──┼──► OpenAI API
+│  │  (Deno · JWT)  │  │    (server-side only)
+│  └────────────────┘  │
+└──────────────────────┘
+
+Deployment:
+  Frontend → Vercel (static SPA + vercel.json SPA fallback)
+  Backend  → Supabase Cloud (managed)
+```
+
+## Deployment
+
+**Frontend — Vercel**
+
+The Vue app builds to a static `dist/` directory and deploys to Vercel. A `vercel.json` at the project root configures SPA fallback routing so that all paths serve `index.html`, allowing Vue Router to handle navigation client-side.
+
+**Backend — Supabase Cloud**
+
+The database, auth, storage, Realtime, and Edge Functions all run on Supabase's managed infrastructure. No server provisioning or maintenance is required.
+
+<CardGroup cols={2}>
+  <Card title="Database schema" icon="database" href="/architecture/database-schema">
+    Table definitions, RLS policies, vector search, and storage buckets.
+  </Card>
+  <Card title="Edge Functions" icon="bolt" href="/architecture/edge-functions">
+    All 6 Deno Edge Functions: inputs, outputs, and deployment.
+  </Card>
+</CardGroup>

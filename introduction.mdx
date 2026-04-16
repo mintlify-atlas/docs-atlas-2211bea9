@@ -1,0 +1,55 @@
+---
+title: "KirinGo: AI recruitment platform overview"
+description: "KirinGo (麒麟智聘) is an open-source AI-powered recruitment platform. Learn what it does, who it's for, and how its AI features work together."
+---
+
+KirinGo (麒麟智聘) is an open-source, full-stack AI recruitment platform that connects job seekers and recruiters through intelligent tooling at every step of the hiring process. Built on Vue 3 and Supabase, it is designed to be self-hosted and fully configurable with your own AI provider keys.
+
+## What KirinGo provides
+
+KirinGo gives both sides of the hiring equation a complete, AI-augmented workflow from a single platform:
+
+<CardGroup cols={2}>
+  <Card title="For job seekers" icon="user" href="/features/job-seeker">
+    Manage resumes, get AI optimization scores, match against jobs semantically, practice with mock interviews, and track applications.
+  </Card>
+  <Card title="For recruiters" icon="briefcase" href="/features/recruiter">
+    Post jobs with AI-parsed descriptions, search a semantic candidate pool, manage applications, and chat with candidates in real time.
+  </Card>
+</CardGroup>
+
+## How AI is integrated
+
+Rather than bolting AI onto an existing workflow, KirinGo builds AI into six core operations:
+
+| Feature | What it does | Where it runs |
+|---------|-------------|---------------|
+| Resume optimization | Scores and rewrites resume content | Supabase Edge Function |
+| Resume parsing | Extracts structured data from PDF uploads | Supabase Edge Function |
+| Job parsing | Extracts tags and generates a search embedding | Supabase Edge Function |
+| Job matching | Cosine similarity between resume and job vectors | pgvector + Edge Function |
+| Mock interviews | Streaming AI interviewer with evaluation report | Frontend direct (SSE) |
+| Chat assistance | Generates contextual reply suggestions | Supabase Edge Function |
+
+## Dual-role accounts
+
+A single KirinGo account can switch between job seeker and recruiter roles at any time. This is useful for individuals who are both hiring and looking, and it means you only need one account to experience the full platform.
+
+## Technology
+
+KirinGo is built with:
+
+- **Vue 3.5** with Composition API and `<script setup>`
+- **Supabase** for PostgreSQL, Auth, Storage, Realtime, and Edge Functions
+- **pgvector** for 1536-dimension semantic embeddings
+- **Tailwind CSS 4** with a warm minimalist design system
+- **OpenAI GPT-4** (via Edge Functions) and any OpenAI-compatible provider (for streaming interviews)
+
+<CardGroup cols={2}>
+  <Card title="Quick start" icon="rocket" href="/quickstart">
+    Run KirinGo locally in under 15 minutes.
+  </Card>
+  <Card title="Architecture overview" icon="diagram-project" href="/architecture/overview">
+    Understand the system design before diving in.
+  </Card>
+</CardGroup>

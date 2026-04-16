@@ -1,0 +1,121 @@
+---
+title: "Real-time chat between job seekers and recruiters"
+description: "KirinGo's Supabase Realtime messaging system: instant delivery, read receipts, per-role unread counts, conversation search, and AI-generated reply suggestions."
+---
+
+KirinGo includes a complete real-time messaging system that connects job seekers and recruiters directly. Conversations are tied to specific job applications, messages appear instantly without page refreshes, and both sides can see read status at a glance. An AI assistant can also suggest a reply with a single click.
+
+## How conversations are created
+
+Conversations in KirinGo are created automatically — neither party needs to manually start one.
+
+When a job seeker submits an application, the system calls `ensureConversation` with the job seeker ID, recruiter ID, and job ID. This function either finds an existing conversation for that combination or creates a new one.
+
+A **unique constraint** on the `conversations` table — `UNIQUE(jobseeker_id, recruiter_id, job_id)` — guarantees that the same job seeker and recruiter will never have more than one conversation per job. Even if `ensureConversation` is called concurrently, the constraint prevents duplicates.
+
+<Note>
+Recruiters can also start a conversation directly from the candidate search page by clicking **Start chat** on a candidate card. In that case, the conversation is created without a linked job (`job_id` is null).
+</Note>
+
+---
+
+## Sending and receiving messages
+
+The chat room at `/chat/:id` shows the full message history for a conversation and subscribes to new messages in real time.
+
+**Sending a message**
+
+Type in the input bar at the bottom of the chat room and press Enter (or click the send button). The message is inserted into the `messages` table with `message_type: 'text'`. The `conversations` table is also updated with the new `last_message`, `last_message_at`, and the recipient's incremented unread count.
+
+**Receiving messages**
+
+When you enter a chat room, the client subscribes to `INSERT` events on the `messages` table for that conversation via Supabase Realtime. New messages from the other party arrive instantly and are appended to the message list. The view auto-scrolls to the bottom on each new message.
+
+When you leave the chat room (or navigate away), the subscription is cancelled automatically via `onUnmounted`.
+
+**Message types**
+
+The `message_type` column supports `text`, `image`, `file`, and `system`. The current UI handles `text` messages. Image and file support can be added without schema changes.
+
+---
+
+## Read receipts and unread counts
+
+Each message has an `is_read` boolean field. Messages you have read display a green double-checkmark.
+
+Unread counts are tracked per conversation, separately for each role:
+
+- `jobseeker_unread` — number of unread messages for the job seeker
+- `recruiter_unread` — number of unread messages for the recruiter
+
+The conversation list sidebar displays the unread count as a badge on each conversation item.
+
+When you enter a chat room, the unread count for your role is reset to zero by calling `markConversationRead`. The `conversations` table update is broadcast via Supabase Realtime, so the badge in your sidebar clears in real time without a page refresh.
+
+---
+
+## Conversation management
+
+The left sidebar on the chat page (`/chat`) lists all your conversations, sorted by most recent activity.
+
+**Search**
+
+A search box at the top of the sidebar filters conversations by the contact's name or by a job keyword. Filtering is applied client-side against already-loaded conversations.
+
+**Unread filter**
+
+Toggle the "unread only" filter to hide conversations with no new messages, making it easier to focus on what needs a reply.
+
+**Delete**
+
+Each conversation has a delete option. Deleting a conversation removes all its messages and the conversation record itself. This action is permanent.
+
+---
+
+## AI reply assistance
+
+In any chat room, click the **AI button** in the bottom-left corner of the input area. KirinGo calls the `generateChatMessage` Edge Function, which reads the conversation history and returns a contextually appropriate reply suggestion.
+
+The suggestion is inserted into the input field. You can send it as-is, edit it first, or discard it and type your own message.
+
+<Tip>
+This feature is available to both job seekers and recruiters. The AI understands the context from both perspectives and adjusts the tone of the suggestion accordingly.
+</Tip>
+
+---
+
+## Real-time data flow
+
+The complete flow from sending to receiving a message:
+
+<Steps>
+  <Step title="User A sends a message">
+    The frontend inserts a new row into the `messages` table with the conversation ID, sender ID, and content.
+  </Step>
+  <Step title="Conversations table updates">
+    The `conversations` table is updated: `last_message`, `last_message_at`, and the recipient's unread count are all written in the same operation.
+  </Step>
+  <Step title="Supabase Realtime broadcasts the INSERT">
+    Supabase detects the new row in `messages` and broadcasts an INSERT event to all clients subscribed to that conversation.
+  </Step>
+  <Step title="User B receives the message instantly">
+    User B's client receives the event, appends the message to the list, and auto-scrolls to the bottom. No polling or page reload is needed.
+  </Step>
+  <Step title="Unread count updates in User B's sidebar">
+    The `conversations` table update (from step 2) is also broadcast via Realtime. User B's conversation list refreshes to show the new unread badge.
+  </Step>
+  <Step title="User B enters the chat room">
+    `markConversationRead` is called, setting `jobseeker_unread` or `recruiter_unread` back to zero. The badge clears in real time on both devices.
+  </Step>
+</Steps>
+
+---
+
+<CardGroup cols={2}>
+  <Card title="AI capabilities" icon="brain" href="/features/ai-capabilities">
+    Learn how the generateChatMessage Edge Function works alongside the other five AI features.
+  </Card>
+  <Card title="Database schema" icon="database" href="/architecture/database-schema">
+    The full schema for the conversations and messages tables, including RLS policies and Realtime configuration.
+  </Card>
+</CardGroup>

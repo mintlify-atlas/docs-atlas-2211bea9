@@ -1,0 +1,82 @@
+{
+  "projectType": "saas",
+  "projectName": "KirinGo (麒麟智聘)",
+  "projectDescription": "An AI-powered full-stack recruitment platform that connects job seekers and recruiters through intelligent resume optimization, semantic job matching, mock interviews, and real-time chat.",
+  "theme": "almond",
+  "primaryColor": "#f54e00",
+  "lightColor": "#f2f1ed",
+  "darkColor": "#26251e",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "quickstart",
+              "deployment"
+            ]
+          },
+          {
+            "group": "Core Features",
+            "pages": [
+              "features/job-seeker",
+              "features/recruiter",
+              "features/ai-capabilities",
+              "features/realtime-chat"
+            ]
+          },
+          {
+            "group": "Configuration",
+            "pages": [
+              "configuration/environment-variables",
+              "configuration/supabase-setup",
+              "configuration/ai-providers"
+            ]
+          },
+          {
+            "group": "Architecture",
+            "pages": [
+              "architecture/overview",
+              "architecture/database-schema",
+              "architecture/edge-functions",
+              "architecture/security"
+            ]
+          },
+          {
+            "group": "Development",
+            "pages": [
+              "development/local-setup",
+              "development/adding-features",
+              "development/troubleshooting"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "AI resume optimization with 4-dimension scoring (structure, skill match, keyword coverage, language)",
+    "Semantic vector-based job-resume matching using pgvector cosine similarity",
+    "AI mock interviews with streaming responses and multi-dimensional evaluation reports",
+    "AI resume parsing from PDF to structured database records",
+    "Real-time chat between job seekers and recruiters via Supabase Realtime",
+    "Dual-role system allowing users to switch between jobseeker and recruiter roles",
+    "Full-text and vector search for jobs and candidate discovery",
+    "Warm minimalist design system with dark mode support"
+  ],
+  "publicApiSurface": [
+    "Supabase Edge Function: optimizeResume — AI resume scoring and optimization suggestions",
+    "Supabase Edge Function: matchResumeJob — Vector cosine similarity job-resume matching",
+    "Supabase Edge Function: parseResume — PDF to structured JSON resume extraction",
+    "Supabase Edge Function: parseJob — Job description parsing and embedding generation",
+    "Supabase Edge Function: generateChatMessage — AI-assisted chat reply generation",
+    "PostgreSQL function: match_jobs(query_embedding, match_count, match_threshold) — vector search",
+    "Route: GET /jobs — Public job listings with filters",
+    "Route: GET /jobs/:id — Job detail with AI match analysis",
+    "Route: POST /applications — Submit a job application",
+    "Route: GET /interview — AI mock interview sessions"
+  ]
+}

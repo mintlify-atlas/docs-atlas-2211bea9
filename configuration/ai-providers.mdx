@@ -1,0 +1,127 @@
+---
+title: Configure AI providers for KirinGo
+description: "Configure ChatAnywhere, DeepSeek, or OpenAI for streaming mock interviews, and set the OPENAI_API_KEY secret used by all six Supabase Edge Functions."
+---
+
+KirinGo uses two distinct AI pathways. The **mock interview feature** connects directly from the browser to an OpenAI-compatible API, streaming responses token-by-token via Server-Sent Events. All other AI operations — resume optimization, PDF parsing, job description parsing, semantic matching, and chat assistance — run as **Supabase Edge Functions** that call OpenAI GPT-4 server-side. Each pathway is configured separately.
+
+## Frontend AI (mock interviews)
+
+The mock interview connects directly from the browser to avoid Edge Function execution time limits and to deliver real-time word-by-word output. Any OpenAI-compatible API endpoint works. KirinGo reads provider credentials from `interviewConfig.ts` using the following fallback order:
+
+1. `VITE_INTERVIEW_API_KEY` — checked first
+2. `VITE_CHATANYWHERE_API_KEY` — fallback
+3. `VITE_DEEPSEEK_API_KEY` — last resort
+
+Configure one of the providers below:
+
+<Tabs>
+  <Tab title="ChatAnywhere">
+    ChatAnywhere provides OpenAI-compatible access (including GPT-4o models) at a lower cost than direct OpenAI. It is the recommended option for most deployments.
+
+    Add to your `.env`:
+
+    ```env
+    VITE_INTERVIEW_API_KEY=your-chatanywhere-api-key
+    VITE_INTERVIEW_API_BASE_URL=https://api.chatanywhere.tech/v1
+    VITE_INTERVIEW_MODEL=gpt-4o-mini
+    ```
+
+    <Tip>
+    `gpt-4o-mini` delivers fast responses at minimal cost and is well-suited for the conversational mock interview format. Use `gpt-4o` if you need higher reasoning quality.
+    </Tip>
+  </Tab>
+
+  <Tab title="DeepSeek">
+    DeepSeek offers a cost-effective OpenAI-compatible API. Configure it as a standalone provider or as the `VITE_DEEPSEEK_*` fallback group.
+
+    Add to your `.env`:
+
+    ```env
+    VITE_DEEPSEEK_API_KEY=your-deepseek-api-key
+    VITE_DEEPSEEK_BASE_URL=https://api.deepseek.com/v1
+    VITE_DEEPSEEK_MODEL=deepseek-chat
+    ```
+
+    <Note>
+    If you also set `VITE_INTERVIEW_API_KEY`, the `VITE_DEEPSEEK_*` variables act as a fallback. Remove or leave `VITE_INTERVIEW_API_KEY` unset to make DeepSeek the primary provider.
+    </Note>
+  </Tab>
+
+  <Tab title="OpenAI">
+    Use the OpenAI API directly. This is the highest-quality option but typically the most expensive.
+
+    Add to your `.env`:
+
+    ```env
+    VITE_INTERVIEW_API_KEY=your-openai-api-key
+    VITE_INTERVIEW_API_BASE_URL=https://api.openai.com/v1
+    VITE_INTERVIEW_MODEL=gpt-4o-mini
+    ```
+
+    <Warning>
+    This `VITE_INTERVIEW_API_KEY` value is embedded in your frontend bundle. If you use a direct OpenAI key here, set usage limits on your OpenAI account to prevent unexpected charges from public deployments.
+    </Warning>
+  </Tab>
+</Tabs>
+
+## Edge Function AI (resume and job operations)
+
+The following Edge Functions call OpenAI GPT-4 server-side:
+
+| Function | Purpose |
+|---|---|
+| `optimizeResume` | Score resume against a target job, return structured improvement suggestions |
+| `parseResume` | Extract structured data from a PDF resume |
+| `parseJob` | Parse a job description and generate a vector embedding |
+| `matchResumeJob` | Compute cosine similarity between a resume and job embeddings, produce analysis |
+| `generateChatMessage` | Generate a context-aware chat reply suggestion |
+| `interviewAI` | Backup interview endpoint (not used when frontend direct connection is configured) |
+
+All six functions share a single `OPENAI_API_KEY` set as a Supabase project secret. This key never touches the frontend bundle.
+
+Set the secret using the Supabase CLI:
+
+```bash
+supabase secrets set OPENAI_API_KEY=your-openai-api-key --project-ref your-project-ref
+```
+
+Find your project ref in **Supabase Dashboard → Settings → General → Project ID**.
+
+<Warning>
+Never set `OPENAI_API_KEY` as a `VITE_` environment variable. Doing so embeds your key in the public JavaScript bundle where anyone can extract it.
+</Warning>
+
+## How streaming works
+
+The mock interview uses the browser's `fetch` API with a `ReadableStream` reader, consuming the OpenAI-compatible SSE format directly. The implementation in `llmStream.ts` accumulates incomplete chunks in a string buffer and processes lines only when a newline delimiter is found:
+
+```typescript
+// Append incoming bytes to the running buffer
+buffer += decoder.decode(value, { stream: true })
+
+// Extract complete lines and parse SSE data fields
+while ((newlineIndex = buffer.indexOf('\n')) >= 0) {
+  const line = buffer.slice(0, newlineIndex).trim()
+  buffer = buffer.slice(newlineIndex + 1)
+
+  if (line.startsWith('data: ')) {
+    const data = line.slice(6).trim()
+    if (data === '[DONE]') break
+    const parsed = JSON.parse(data)
+    const content = parsed.choices[0]?.delta?.content
+    if (content) {
+      fullText += content
+      onChunk?.(fullText)   // triggers UI re-render after each token
+    }
+  }
+}
+```
+
+This buffer strategy handles TCP fragmentation — a single `data:` line may arrive split across multiple network packets. The UI callback receives the accumulated full text after each token, producing the character-by-character typing effect.
+
+---
+
+<Card title="Edge Functions architecture" icon="bolt" href="/architecture/edge-functions">
+  How each Edge Function is structured, how JWT auth is verified, and how to deploy or test them locally.
+</Card>

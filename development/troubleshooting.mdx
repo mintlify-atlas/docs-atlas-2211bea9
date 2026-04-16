@@ -1,0 +1,149 @@
+---
+title: "Troubleshoot common KirinGo issues"
+description: "Fix the most common setup and runtime errors: npm network timeouts, missing auth triggers, CORS on storage, AI 401s, pgvector, and Vercel 404s."
+---
+
+When something goes wrong, start with the browser DevTools Console for frontend errors and the Supabase Dashboard Edge Function logs for anything server-side. The issues below cover the vast majority of problems developers encounter when setting up or deploying KirinGo for the first time.
+
+<AccordionGroup>
+  <Accordion title="npm install fails with a network timeout">
+    **Symptom:** `npm install` hangs or exits with a network error, most commonly when working from mainland China.
+
+    **Fix:** Switch to the npmmirror registry for the install:
+
+    ```bash
+    npm install --registry=https://registry.npmmirror.com
+    ```
+  </Accordion>
+
+  <Accordion title="After registration, user info is missing or the dashboard is blank">
+    **Symptom:** Registration completes without error, but the dashboard shows no user data, the profile is empty, or the app behaves as if no profile exists.
+
+    **Cause:** The `on_auth_user_created` database trigger is missing. This trigger runs automatically when a new user signs up and inserts a corresponding row into the `profiles` table.
+
+    **Fix:**
+    1. Go to Supabase Dashboard → Authentication → Triggers
+    2. Confirm the `on_auth_user_created` trigger is listed
+    3. If it is absent, open the SQL Editor and re-run the full contents of `supabase/schema.sql` to recreate all triggers and RLS policies
+  </Accordion>
+
+  <Accordion title="Avatar upload fails with a CORS error">
+    **Symptom:** Clicking the avatar in the profile page and uploading an image results in a CORS error in the browser console. The upload never completes.
+
+    **Fix:** Add your development and production origins to Supabase Storage's CORS configuration:
+
+    1. Go to Supabase Dashboard → Storage → Settings
+    2. Find the CORS section and add the following origins:
+       - `http://localhost:3000`
+       - Your production domain (e.g. `https://kiringo.vercel.app`)
+    3. Save the settings and retry the upload
+  </Accordion>
+
+  <Accordion title="AI resume optimization returns 401 or 500">
+    **Symptom:** Clicking "AI Optimize" on the resume page shows an error message. The optimization never completes.
+
+    **Fix:** Work through these steps in order:
+
+    <Steps>
+      <Step title="Check the Edge Function logs">
+        Go to Supabase Dashboard → Edge Functions → `optimizeResume` → Logs. The log message will usually point directly at the cause.
+      </Step>
+      <Step title="Verify the OPENAI_API_KEY secret is set">
+        ```bash
+        supabase secrets list --project-ref your-project-ref
+        ```
+        `OPENAI_API_KEY` should appear in the output. If it does not, set it:
+
+        ```bash
+        supabase secrets set OPENAI_API_KEY=your-key --project-ref your-project-ref
+        ```
+      </Step>
+      <Step title="Confirm your OpenAI account has credit">
+        Log in to the OpenAI dashboard and check that the account linked to your API key has available quota.
+      </Step>
+      <Step title="Redeploy if the function was never deployed">
+        ```bash
+        supabase functions deploy optimizeResume --project-ref your-project-ref
+        ```
+      </Step>
+    </Steps>
+  </Accordion>
+
+  <Accordion title="AI mock interview shows a connection error or no streaming output">
+    **Symptom:** The interview screen loads but the AI never responds, or you see a connection error immediately after the interview begins.
+
+    **Fix:** Check the following `.env` variables, then restart the dev server:
+
+    - `VITE_INTERVIEW_API_KEY` is set and belongs to an active account
+    - `VITE_INTERVIEW_API_BASE_URL` ends with `/v1` (e.g. `https://api.chatanywhere.tech/v1`)
+    - `VITE_INTERVIEW_MODEL` matches a model your API key has permission to access (e.g. `gpt-4o-mini`)
+
+    After editing `.env`, stop the dev server and run `npm run dev` again — Vite does not hot-reload environment variable changes.
+  </Accordion>
+
+  <Accordion title="pgvector extension is missing when running schema.sql">
+    **Symptom:** Running `supabase/schema.sql` in the SQL Editor throws an error about an unknown `vector` type.
+
+    **Fix:** Enable the extension first, then re-run the schema:
+
+    ```sql
+    create extension vector;
+    ```
+
+    Run this single statement in the Supabase SQL Editor, click Run, and then paste and run the full `schema.sql` contents. The pgvector extension is available on all Supabase plans including the free tier.
+  </Accordion>
+
+  <Accordion title="Vercel deployment: direct URL navigation returns 404">
+    **Symptom:** Navigating directly to a URL such as `/jobs` or `/profile` on the Vercel deployment returns a 404 error. The issue only appears on page refresh or direct link visits, not when navigating within the app.
+
+    **Cause:** Vue Router uses HTML5 history mode. Vercel must serve `index.html` for all paths so the client-side router can take over.
+
+    **Fix:** The project already includes a `vercel.json` that configures the necessary rewrite rule. If you are still seeing 404s, check:
+
+    1. Vercel Dashboard → your project → Settings → Build & Output Settings
+    2. Confirm **Output Directory** is set to `dist`
+    3. Redeploy from the Vercel dashboard to pick up any configuration changes
+  </Accordion>
+
+  <Accordion title="AI features work locally but not after deploying to production">
+    **Symptom:** Resume optimization, job matching, or other AI features return errors in production even though they work perfectly in the local dev environment.
+
+    **Fix:** Two things need to be true in your production environment:
+
+    1. All Edge Functions are deployed to the production project ref:
+
+       ```bash
+       supabase functions deploy --project-ref your-production-project-ref
+       ```
+
+    2. `OPENAI_API_KEY` is set as a secret on the **production** project ref (not just locally):
+
+       ```bash
+       supabase secrets set OPENAI_API_KEY=your-key --project-ref your-production-project-ref
+       ```
+
+    Local `supabase functions serve` uses your `.env` file, so secrets set there have no effect on the deployed Supabase project.
+  </Accordion>
+</AccordionGroup>
+
+## Where to Find Logs
+
+| What you're debugging | Where to look |
+|---|---|
+| Frontend JavaScript errors | Browser DevTools → Console |
+| Edge Function errors | Supabase Dashboard → Edge Functions → [function name] → Logs |
+| Database / RLS errors | Supabase Dashboard → Logs → Postgres |
+
+<Tip>
+  Use `supabase functions serve` to run any Edge Function locally and inspect its output in real time before deploying. Pass your local credentials with `--env-file .env`:
+
+  ```bash
+  supabase functions serve optimizeResume --env-file .env
+  ```
+
+  You can then call the function with Postman or `curl` against `http://localhost:54321/functions/v1/optimizeResume`.
+</Tip>
+
+<Card title="Report a bug on GitHub" icon="github" href="https://github.com/hackdeacon/KirinGo/issues">
+  If you've worked through the steps above and the problem persists, open an issue on GitHub with the error message, relevant logs, and steps to reproduce.
+</Card>

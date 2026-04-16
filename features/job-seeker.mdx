@@ -1,0 +1,136 @@
+---
+title: "Job Seeker Guide: Resumes, Search, Matching and More"
+description: "Build resumes, search open jobs with filters, get AI match scores before applying, track application status, and practice with the AI mock interviewer."
+---
+
+KirinGo provides a complete job seeker experience from the moment you register. You can build structured resumes, search thousands of open positions with powerful filters, let AI analyze how well you match a role before applying, track every application you submit, and rehearse for interviews with a real-time AI interviewer — all in one platform.
+
+## Resume management
+
+Your resume is the foundation of everything else in KirinGo. You can create up to 10 separate resumes to target different job directions — for example, one for frontend engineering and another for product management.
+
+Each resume is structured into dedicated sections:
+
+- **Basic info** — name, gender, age (auto-calculated from birthday), phone, email, city, GitHub, personal website
+- **Education history** — school, degree, major, start/end dates
+- **Work experience** — company, position, dates, responsibility description
+- **Skills** — entered as comma-separated tags
+- **Projects** — project name, your role, dates, description
+- **Certificates** — comma-separated list
+- **Self-evaluation** — free-text summary
+
+The resume editor shows a live preview alongside the form so you can see exactly how your resume looks as you type.
+
+### PDF upload and auto-parse
+
+Instead of filling the form manually, you can upload an existing PDF resume. KirinGo uses the `parseResume` Edge Function to extract all fields and pre-fill the form. You can review and edit anything before saving.
+
+### Default resume
+
+You can mark one resume as your default. The default resume is used automatically for AI job matching and is pre-selected when you apply to a job. You can change your default at any time from the resume list.
+
+<Tip>
+AI resume optimization (scoring and one-click suggestions) is handled by a separate page. See the [AI Capabilities](/features/ai-capabilities) page for the full details.
+</Tip>
+
+---
+
+## Job search and discovery
+
+Browse all open jobs at `/jobs`. The page uses a two-column layout: a sticky filter sidebar on the left and a scrollable job card list on the right. On mobile, the layout collapses to a single column.
+
+### Filters
+
+<Steps>
+  <Step title="City">
+    Select a city from the dropdown, which is populated dynamically from all active job postings.
+  </Step>
+  <Step title="Salary range">
+    Filter by salary brackets expressed in thousands (K). For example, "10–20K" or "30K+".
+  </Step>
+  <Step title="Work experience">
+    Filter by experience level labels such as "1–3 years" or "5+ years".
+  </Step>
+  <Step title="Education level">
+    Filter by minimum education: college, bachelor, master, or PhD.
+  </Step>
+  <Step title="Skill tags">
+    Multi-select skill tags to find jobs that match your tech stack.
+  </Step>
+</Steps>
+
+### Keyword search
+
+The search bar at the top of the filter panel performs full-text search across job title, company name, and skills using PostgreSQL's native full-text search engine. Results update immediately as you type.
+
+### Infinite scroll
+
+The job list loads more cards automatically as you scroll toward the bottom of the page. This is implemented using the browser's `IntersectionObserver` API — no pagination buttons needed.
+
+---
+
+## AI job matching
+
+When you open any job detail page, KirinGo automatically runs an AI match analysis if you have a default resume set. You do not need to trigger it manually.
+
+The analysis produces:
+
+- An **overall match score** from 0 to 100
+- **Four-dimension breakdown**: skills, experience, education, location
+- A list of your **strengths** relative to this job
+- A list of **gaps** and suggestions for how to address them
+
+Once the analysis completes, you can apply to the job with a single click directly from the match results view.
+
+<Note>
+If you have not set a default resume, the AI match panel will prompt you to do so before showing results.
+</Note>
+
+---
+
+## Application tracking
+
+All applications you submit are visible at `/applications`. Each application card shows:
+
+- Job title and company, linked to the job detail page
+- The salary range for the role
+- The date you applied
+- Your current application status
+
+### Status labels
+
+| Status | Meaning |
+|--------|---------|
+| `pending` | Submitted, awaiting recruiter review |
+| `viewed` | Recruiter has opened your application |
+| `interview` | Recruiter has invited you to interview |
+| `offer` | An offer has been extended to you |
+| `rejected` | Recruiter marked the application as not a fit |
+| `withdrawn` | You pulled back the application yourself |
+
+You can filter applications by status using the tab bar at the top of the page.
+
+Clicking the chat button on any application card opens a direct conversation with the recruiter for that job. Conversations are created automatically when you apply — you do not need to initiate one separately.
+
+---
+
+## AI mock interview
+
+KirinGo includes a built-in AI mock interview tool at `/interview`. You can select any publicly listed job or enter a custom job title and description to start a simulated interview session.
+
+The interviewer streams questions character-by-character in real time and evaluates your responses across up to 10 rounds of dialogue. After the interview, you receive a four-dimension evaluation report covering technical ability, project experience, communication skills, and resume match.
+
+<Card title="AI Mock Interview details" icon="microphone" href="/features/ai-capabilities">
+  See the full breakdown of how the mock interview works, including interview types, difficulty levels, streaming, and the evaluation report.
+</Card>
+
+---
+
+<CardGroup cols={2}>
+  <Card title="AI capabilities" icon="brain" href="/features/ai-capabilities">
+    Resume parsing, job matching, mock interviews, and chat assistance — all six AI features explained.
+  </Card>
+  <Card title="Real-time chat" icon="comments" href="/features/realtime-chat">
+    How messaging works between job seekers and recruiters, including read receipts and AI reply suggestions.
+  </Card>
+</CardGroup>

@@ -1,0 +1,186 @@
+---
+title: "AI Capabilities: Six Features Powering KirinGo"
+description: "KirinGo's six AI features: resume scoring and rewriting, PDF parsing, job description parsing, pgvector semantic matching, streaming mock interviews, and chat reply suggestions."
+---
+
+KirinGo is built around the idea that AI should be present at every step of the hiring process — not as a gimmick, but as a practical tool that reduces friction for both job seekers and recruiters. Six distinct AI capabilities are woven throughout the platform, each targeting a specific pain point.
+
+<Note>
+Five of the six AI features run as **Supabase Edge Functions** (Deno runtime, server-side, GPT-4 via OpenAI API). The exception is **AI Mock Interview**, which connects directly from the browser to the LLM provider using Server-Sent Events for character-by-character streaming. This avoids Edge Function execution time limits and makes the interview feel like a real conversation.
+</Note>
+
+---
+
+<AccordionGroup>
+  <Accordion title="1. AI Resume Optimization — optimizeResume">
+
+**Entry point:** Job Seeker → My Resumes → Edit Resume → AI Optimize (`/resume/ai-optimize`)
+
+The resume optimization feature analyzes your resume against a target job position and returns structured improvement suggestions.
+
+**Input**
+- Your resume content (all structured sections)
+- The target job position or description
+
+**Output: four-dimension scores**
+
+| Dimension | What it measures |
+|-----------|-----------------|
+| Structure completeness | Whether all key sections are present and filled |
+| Skill match | How well your listed skills align with the target role |
+| Keyword coverage | Presence of industry-relevant keywords |
+| Language quality | Clarity, professionalism, and conciseness of writing |
+
+**How suggestions work**
+
+Each suggestion is returned as an independent card containing:
+- The original text
+- The optimized replacement
+- The reason for the change
+
+You can review suggestions one by one and click **Adopt** on any individual suggestion. Accepting a suggestion rewrites that specific piece of content in your resume in-place. You are never forced to accept all suggestions at once.
+
+  </Accordion>
+
+  <Accordion title="2. AI Resume Parsing — parseResume">
+
+**Entry point:** Job Seeker → New Resume → Upload PDF
+
+Instead of filling in the resume form manually, upload a PDF and let AI do the work.
+
+**What gets extracted**
+
+The `parseResume` Edge Function sends the PDF content to GPT-4 in JSON mode and extracts:
+
+- Personal info (name, phone, email, city, GitHub, website)
+- Education history (school, degree, major, dates)
+- Work experience (company, position, dates, description)
+- Project experience (name, role, dates, description)
+- Skills (as an array of tags)
+- Certificates
+
+**After extraction**
+
+Results are structured as JSON and stored directly in the `resumes` table. The form is pre-filled with the extracted values. You can edit any field before saving — nothing is committed until you click Save.
+
+  </Accordion>
+
+  <Accordion title="3. AI Job Parsing — parseJob">
+
+**Entry point:** Recruiter → Post Job → AI Parse
+
+When a recruiter pastes a job description, the `parseJob` Edge Function processes it in two steps:
+
+1. **Extraction** — GPT-4 reads the description and pulls out skill tags, experience requirements, education requirements, and key responsibilities.
+2. **Embedding** — OpenAI's embedding model generates a 1536-dimension vector representation of the job. This vector is stored in the `jobs.embedding` column (powered by the `pgvector` PostgreSQL extension).
+
+The embedding is what makes semantic job matching possible — see the next section for how it is used.
+
+  </Accordion>
+
+  <Accordion title="4. AI Job Matching — matchResumeJob">
+
+**Entry point:** Job Seeker → Job Detail page (automatic, if a default resume is set)
+
+When a job seeker opens any job detail page, KirinGo automatically runs a full match analysis without requiring any user action.
+
+**Algorithm**
+
+```
+Job seeker's default resume
+  → AI generates a 1536-dim embedding vector
+  → Stored in resumes.embedding
+
+matchResumeJob Edge Function:
+  → Calls PostgreSQL match_jobs() function
+  → Computes cosine similarity: similarity = 1 - (resume_embedding <=> job_embedding)
+     (pgvector uses the <=> operator for L2 distance; similarity = 1 - L2 distance)
+  → Filters results with similarity > 0.5
+  → Returns top 10 matches, ordered by similarity
+
+  → For each match, GPT-4 performs deep analysis:
+     - Overall score (0–100)
+     - Four dimensions: skills, experience, education, location
+     - Strengths (what the resume does well for this role)
+     - Gaps (where the resume falls short)
+     - Suggestions (how to improve the match)
+```
+
+**What you see**
+
+- An overall match score badge (0–100)
+- Four progress bars for skills, experience, education, and location
+- A strengths list and a gaps list
+- A one-click apply button once analysis completes
+
+<Tip>
+Match scores below 50 are filtered out entirely — the system only surfaces meaningful matches. If you see a score, it means the job is at least a reasonable fit.
+</Tip>
+
+  </Accordion>
+
+  <Accordion title="5. AI Mock Interview — frontend direct connection">
+
+**Entry point:** Job Seeker → AI Mock Interview (`/interview`)
+
+The mock interview feature gives you a realistic, real-time interview experience before you face the real thing.
+
+**Setup options**
+
+Before starting, you configure:
+
+- **Job selection** — pick any publicly listed job from the platform, or enter a custom job title and description
+- **Interview type**
+  - Technical — focuses on skills, architecture, and problem-solving
+  - Behavioral — focuses on past experiences and soft skills
+  - Comprehensive — a mix of both
+- **Difficulty level** — Junior, Mid, or Senior
+
+**During the interview**
+
+- The AI interviewer streams questions character-by-character using Server-Sent Events (SSE). A custom buffer handles partial chunks so text appears smoothly.
+- AI responses support full Markdown rendering — code blocks, lists, bold text, and headings all display correctly.
+- You type your answers in a text area and submit. The AI reads your answer and generates a follow-up question.
+- Up to 10 rounds of dialogue per session.
+- After 5–8 rounds (depending on difficulty), the AI naturally wraps up the interview.
+
+**Evaluation report**
+
+Once the interview ends, GPT-4 generates a structured evaluation report with:
+
+| Dimension | Description |
+|-----------|-------------|
+| Technical ability | Depth and accuracy of technical answers |
+| Project experience | Quality of projects described |
+| Communication skills | Clarity, structure, and professionalism |
+| Resume match | How well answers aligned with what the resume claimed |
+
+The report also includes overall strengths, improvement suggestions, and an aggregate score (0–100).
+
+All interview sessions and their reports are saved automatically. You can review any past session from the history list on the interview page.
+
+  </Accordion>
+
+  <Accordion title="6. AI Chat Assistant — generateChatMessage">
+
+**Entry point:** Chat → AI button (bottom-left of any chat room)
+
+In any active conversation, click the AI button in the bottom-left corner of the message input area. KirinGo reads the full conversation history and generates a contextually appropriate reply suggestion.
+
+The `generateChatMessage` Edge Function sends the conversation history to GPT-4 and returns a professional, context-aware message you can send as-is or edit before sending.
+
+This helps both job seekers (who may not know how to follow up with a recruiter professionally) and recruiters (who send many similar messages and benefit from a quick starting point).
+
+  </Accordion>
+</AccordionGroup>
+
+---
+
+<CardGroup cols={2}>
+  <Card title="Edge functions architecture" icon="bolt" href="/architecture/edge-functions">
+    How the five server-side AI functions are deployed, secured, and called from the frontend.
+  </Card>
+  <Card title="Job seeker guide" icon="user" href="/features/job-seeker">
+    How job seekers access resume optimization, AI matching, and mock interviews in practice.
+  </Card>
+</CardGroup>

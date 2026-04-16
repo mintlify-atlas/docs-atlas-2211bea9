@@ -1,0 +1,134 @@
+---
+title: "Recruiter tools: post jobs, search candidates, manage applications"
+description: "Set up a company profile, publish jobs with AI-parsed descriptions, search the resume database by skill and score, and manage incoming applications in KirinGo."
+---
+
+KirinGo gives recruiters a full hiring workflow in one place. You can set up your company profile, publish job postings with AI-assisted parsing, search the resume database to proactively find candidates, manage all incoming applications, and communicate with applicants through real-time chat — all under a single account.
+
+## Company profile setup
+
+Before posting jobs, create your company profile at `/recruiter/company/settings`. The form collects:
+
+- **Company name**
+- **Logo** — drag and drop an image file onto the upload zone, or click to browse. The logo is stored in Supabase Storage and served via a public URL.
+- **Industry** — free-text field describing your sector
+- **Scale** — headcount range, for example `20–99` or `100–499`
+- **Financing stage** — for example `Series A`, `Series B`, or `Bootstrapped`
+- **City** and **address**
+- **Company description** — rich text overview shown on job cards
+- **Website** — linked from your company profile
+
+Your company profile is attached to every job you post, so candidates see this information when they view a job detail page.
+
+---
+
+## Job management
+
+Manage all your job postings at `/recruiter/jobs`. The list shows every job you have posted, with tabs to filter by status: all, active (recruiting), closed, or draft. You can also search by job title and sort by newest, oldest, view count, or application count.
+
+### Posting a new job
+
+Navigate to `/recruiter/jobs/post` and fill in:
+
+- **Title**, **description**, and **requirements**
+- **City** and **district**
+- **Salary range** — minimum and maximum in K (thousands)
+- **Experience requirement** and **education requirement**
+- **Job type** — full-time, part-time, or intern
+- **Skill tags** — added manually or extracted automatically by AI
+
+### AI job parsing
+
+Paste a job description into the description field and click **AI Parse**. The `parseJob` Edge Function sends the text to GPT-4, which:
+
+1. Extracts skill tags and requirement keywords
+2. Generates a 1536-dimension embedding vector
+
+The embedding is stored on the `jobs` table and powers the semantic similarity search that job seekers use for AI matching.
+
+### Editing and closing jobs
+
+From the job list, each card has three actions:
+
+- **Edit** — opens the same form pre-filled with existing data
+- **Delete** — permanently removes the job and all related applications
+- **Toggle status** — click the status badge directly on the card to switch between `active` (recruiting) and `closed`
+
+Job cards also display **view count** and **application count** statistics.
+
+---
+
+## Candidate search
+
+The candidate search page at `/recruiter/candidates` lets you browse the full resume database and discover talent proactively. Only each candidate's **default resume** is shown, so the same person never appears more than once in results.
+
+### Filters
+
+<Steps>
+  <Step title="City">
+    Fuzzy search on the candidate's city field. Partial matches are included — for example, searching `Beijing` matches `Beijing Haidian`.
+  </Step>
+  <Step title="Minimum education">
+    Filter to candidates with at least: college / bachelor / master / PhD. The filter checks all education entries and passes the candidate if any entry meets the threshold.
+  </Step>
+  <Step title="Skill keywords">
+    Enter one or more keywords separated by spaces. A candidate matches if any of their skill tags contains any of the keywords (case-insensitive). Example: `Vue React TypeScript`.
+  </Step>
+  <Step title="Major keywords">
+    Same fuzzy logic as skill keywords, but applied to the candidate's education major field.
+  </Step>
+  <Step title="Minimum AI score">
+    Filter to candidates whose resume AI score is at or above a threshold: 60, 70, or 80.
+  </Step>
+  <Step title="Sort order">
+    Sort by AI score descending (highest first) or by most recently updated resume.
+  </Step>
+</Steps>
+
+Filtering is applied client-side after fetching all default resumes, which makes complex multi-condition queries reliable without complex SQL.
+
+### Actions on a candidate card
+
+Each candidate card shows name, headline (target role), most recent work experience, city, age, highest education + major, estimated years of experience, skills, and a self-evaluation preview.
+
+Two action buttons are available on each card:
+
+- **View resume** — opens the candidate's full resume in a new tab
+- **Start chat** — creates a conversation and navigates directly to the chat room
+
+---
+
+## Application management
+
+Incoming applications appear at `/applications` when you are in recruiter mode. The view shows all applications submitted to your jobs.
+
+Filter applications by status using the tab bar: pending, viewed, interview, offer, or rejected.
+
+For each application you can:
+
+- View the applicant's full resume
+- Update the application status — the change is recorded immediately and the candidate can see it in their own application tracking view
+- Click the chat button to open or continue a conversation with the applicant
+
+<Note>
+When you update an application to `interview` or `offer`, the status change is visible to the candidate in real time. Future versions of KirinGo can extend this to push email or in-app notifications.
+</Note>
+
+---
+
+## Role switching
+
+A single KirinGo account can operate as both a job seeker and a recruiter. To switch roles, click your avatar in the top-right corner of the header and select **Switch role**. The app navigates to the appropriate home page for the selected role automatically.
+
+This means you can use KirinGo to find jobs for yourself while also hiring for your own company — all within the same login.
+
+---
+
+<CardGroup cols={2}>
+  <Card title="Job seeker guide" icon="user" href="/features/job-seeker">
+    How job seekers build resumes, search jobs, and track applications from the other side of the platform.
+  </Card>
+  <Card title="Real-time chat" icon="comments" href="/features/realtime-chat">
+    How messaging works between recruiters and candidates, including read receipts and AI reply assistance.
+  </Card>
+</CardGroup>

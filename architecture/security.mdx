@@ -1,0 +1,127 @@
+---
+title: "Security model and data protection in KirinGo"
+description: "How KirinGo uses RLS policies, JWT verification in Edge Functions, storage access control, and API key isolation to protect user data at every layer."
+---
+
+KirinGo applies a multi-layer security model: Row Level Security enforced in the database, JWT verification in every Edge Function, scoped storage access control, and strict separation of public and private API keys. No single layer is relied upon in isolation — each layer independently blocks unauthorized access.
+
+## Row Level Security (RLS)
+
+Every one of the 8 database tables has RLS enabled in PostgreSQL. When the Supabase JS client makes a query using the anon key, PostgreSQL evaluates the applicable RLS policies before returning any rows. If no policy permits the operation, the query returns zero rows (for SELECT) or an error (for INSERT/UPDATE/DELETE).
+
+Key properties of KirinGo's RLS setup:
+
+- **Database-level enforcement.** RLS runs inside PostgreSQL, not in application code. A bug in the Vue frontend or a misconfigured query cannot bypass it.
+- **Identity comes from JWT.** `auth.uid()` inside a policy resolves to the user ID encoded in the verified JWT. Policies use this to scope access to the authenticated user's own data.
+- **Shared access is explicit.** Where two parties legitimately share data (for example, both a job seeker and a recruiter need to read the same application row), the policy uses `OR` to permit both. There are no implicit grants.
+
+Example: the `applications` table has separate SELECT policies for job seekers and recruiters so each party sees only rows they are directly involved in:
+
+```sql
+CREATE POLICY "求职者可查看自己的投递" ON public.applications
+  FOR SELECT USING (auth.uid() = user_id);
+
+CREATE POLICY "招聘者可查看收到的投递" ON public.applications
+  FOR SELECT USING (auth.uid() = recruiter_id);
+```
+
+## JWT verification in Edge Functions
+
+Every Edge Function verifies the Supabase JWT before processing any request. Unauthenticated requests receive a `401` response and no further processing occurs.
+
+```typescript
+const authHeader = req.headers.get('Authorization')
+if (!authHeader) {
+  return new Response(JSON.stringify({ error: 'Unauthorized' }), { status: 401 })
+}
+const token = authHeader.replace('Bearer ', '')
+const { data: { user }, error } = await supabase.auth.getUser(token)
+if (!user || error) {
+  return new Response(JSON.stringify({ error: 'Invalid token' }), { status: 401 })
+}
+```
+
+The Supabase JS client automatically attaches the active session token to every request made via `supabase.functions.invoke()`. Functions use the verified `user.id` to scope their database operations, providing a second access control layer on top of RLS.
+
+## API key isolation
+
+KirinGo separates public and private credentials strictly.
+
+| Credential | Where it lives | Who can see it |
+|------------|---------------|---------------|
+| `VITE_SUPABASE_ANON_KEY` | Frontend `.env`, bundled into the SPA | Anyone who loads the page |
+| `VITE_SUPABASE_URL` | Frontend `.env`, bundled into the SPA | Anyone who loads the page |
+| `OPENAI_API_KEY` | Supabase Secrets (server-side only) | Edge Functions only |
+| `SUPABASE_SERVICE_ROLE_KEY` | Supabase Secrets (server-side only) | Edge Functions only |
+
+The anon key is a **public key**. Its permissions are entirely defined by RLS policies. Possessing the anon key grants no ability to bypass RLS — it is safe to include in a public JavaScript bundle.
+
+The `OPENAI_API_KEY` and service role key never appear in the frontend build. They are injected into Edge Functions at runtime via Supabase Secrets and are not accessible to browser clients.
+
+<Note>
+The Supabase anon key is safe to commit to your repository and include in your `.env` file without special precautions. It is a public key by design, and all access control is enforced by RLS policies in the database.
+</Note>
+
+<Warning>
+Never store the `SUPABASE_SERVICE_ROLE_KEY` in the frontend or in any client-accessible location. The service role key bypasses all RLS policies and grants full read/write access to every table. Store it only in Supabase Secrets or a secure server-side secret manager.
+</Warning>
+
+## Storage access control
+
+KirinGo uses two storage buckets with different access levels.
+
+**resumes (private)**
+
+The resumes bucket stores uploaded PDF files. Storage RLS policies restrict access so that a user can only read or write files stored under their own user ID path:
+
+```sql
+CREATE POLICY "用户可上传自己的简历" ON storage.objects
+  FOR INSERT WITH CHECK (
+    bucket_id = 'resumes' AND auth.uid()::text = (storage.foldername(name))[1]
+  );
+
+CREATE POLICY "用户可查看自己的简历" ON storage.objects
+  FOR SELECT USING (
+    bucket_id = 'resumes' AND auth.uid()::text = (storage.foldername(name))[1]
+  );
+```
+
+Files are stored at paths like `{user_id}/{timestamp}-filename.pdf`. The first path component must match the authenticated user's ID, so users cannot read each other's resume files even if they know the URL.
+
+**avatars (public)**
+
+The avatars bucket is public so that profile images can be loaded by anyone viewing a profile or job listing. Write access is open for authenticated users, but avatar paths are namespaced by user ID to prevent overwriting other users' files.
+
+## Data relationships and cascade deletes
+
+KirinGo's foreign key constraints use `ON DELETE CASCADE` to ensure that deleting a user removes all their associated data automatically.
+
+- `profiles.id` → `auth.users`: deleting a user from Supabase Auth cascades to delete their profile, resumes, applications, conversations, messages, interviews, and any companies or jobs they created.
+- `jobs.id` → related `applications` and `conversations`: closing and deleting a job removes all applications and conversations linked to it.
+
+The unique constraints on `applications(job_id, user_id)` and `conversations(jobseeker_id, recruiter_id, job_id)` prevent duplicate records at the database level, regardless of what the application layer sends.
+
+## What the frontend can and cannot do
+
+**Permitted with the anon key + valid JWT:**
+
+- Read all active job postings and public profile information
+- Create and edit the authenticated user's own resumes, applications, and profile
+- Send messages in conversations the user participates in
+- Call Edge Functions (JWT is verified server-side before any AI processing)
+
+**Not permitted, regardless of what the frontend sends:**
+
+- Read another user's private resume files from the `resumes` storage bucket
+- Read another user's interview sessions or unpublished job drafts
+- Call AI Edge Functions without a valid JWT (returns `401`)
+- Bypass RLS by using the anon key alone (RLS always applies to anon key requests)
+
+<CardGroup cols={2}>
+  <Card title="Database schema" icon="database" href="/architecture/database-schema">
+    Full RLS policy details for each of the 8 tables.
+  </Card>
+  <Card title="Edge Functions" icon="bolt" href="/architecture/edge-functions">
+    JWT verification pattern used in every Edge Function.
+  </Card>
+</CardGroup>

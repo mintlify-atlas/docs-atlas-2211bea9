@@ -1,0 +1,236 @@
+---
+title: "KirinGo database schema reference"
+description: "Complete reference for the 8 PostgreSQL tables, RLS policies, the match_jobs() vector search function, storage buckets, and database triggers in KirinGo."
+---
+
+KirinGo's backend data layer runs on Supabase PostgreSQL. All 8 tables have Row Level Security enabled — no table is accessible without a valid policy match. The schema also includes the pgvector extension for semantic search, two storage buckets, and triggers for automatic profile creation and timestamp management. The full SQL is in `supabase/schema.sql`.
+
+## Tables
+
+### profiles
+
+User profiles linked 1:1 to Supabase Auth users. A trigger creates this row automatically on registration.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `id` | UUID | Primary key. Foreign key to `auth.users(id)` with CASCADE DELETE. |
+| `email` | TEXT | User's email address. Required. |
+| `full_name` | TEXT | Display name. |
+| `avatar_url` | TEXT | URL to the user's avatar image. |
+| `role` | TEXT | `jobseeker` or `recruiter`. Defaults to `jobseeker`. |
+| `phone` | TEXT | Phone number. |
+| `city` | TEXT | City of residence. |
+| `bio` | TEXT | Short personal bio. |
+| `created_at` | TIMESTAMPTZ | Row creation timestamp. |
+| `updated_at` | TIMESTAMPTZ | Last update timestamp. Auto-updated by trigger. |
+
+### companies
+
+Employer company information created and owned by a recruiter.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `id` | UUID | Primary key. |
+| `recruiter_id` | UUID | Foreign key to `profiles.id`. CASCADE DELETE. |
+| `name` | TEXT | Company name. |
+| `logo_url` | TEXT | URL to the company logo. |
+| `industry` | TEXT | Industry category. |
+| `scale` | TEXT | Company size (e.g., `20-99人`, `100-499人`). |
+| `financing` | TEXT | Funding stage (e.g., `A轮`, `已上市`). |
+| `city` | TEXT | City where the company is located. |
+| `address` | TEXT | Street address. |
+| `description` | TEXT | Company description. |
+| `website` | TEXT | Company website URL. |
+
+### jobs
+
+Job postings published by recruiters. Includes a pgvector embedding for semantic search.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `id` | UUID | Primary key. |
+| `recruiter_id` | UUID | Foreign key to `profiles.id`. CASCADE DELETE. |
+| `company_id` | UUID | Foreign key to `companies.id`. CASCADE DELETE. |
+| `title` | TEXT | Job title. |
+| `description` | TEXT | Full job description. |
+| `requirements` | TEXT | Job requirements text. |
+| `city` | TEXT | Work location city. |
+| `district` | TEXT | District or area within the city. |
+| `salary_min` | INTEGER | Minimum salary in thousands (K). |
+| `salary_max` | INTEGER | Maximum salary in thousands (K). |
+| `experience` | TEXT | Experience requirement (e.g., `1-3年`). |
+| `education` | TEXT | Minimum education (e.g., `本科`, `硕士`). |
+| `job_type` | TEXT | Employment type: full-time, part-time, or internship. |
+| `tags` | TEXT[] | Skill tag array. |
+| `status` | TEXT | `active`, `closed`, or `draft`. |
+| `view_count` | INTEGER | Number of times the job has been viewed. |
+| `embedding` | VECTOR(1536) | AI-generated semantic embedding for this job. |
+
+**Indexes:** `idx_jobs_city`, `idx_jobs_salary`, `idx_jobs_status`, `idx_jobs_created_at`
+
+### resumes
+
+Structured resume data for job seekers. Stores parsed content as JSONB alongside AI scores and a semantic embedding.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `id` | UUID | Primary key. |
+| `user_id` | UUID | Foreign key to `profiles.id`. CASCADE DELETE. |
+| `title` | TEXT | Resume title (e.g., `我的简历`). |
+| `file_url` | TEXT | URL to the original uploaded PDF. |
+| `basic_info` | JSONB | `{name, gender, age, phone, email, city, github, website}` |
+| `education` | JSONB | Array of `{school, degree, major, start, end}` objects. |
+| `experience` | JSONB | Array of `{company, position, start, end, description}` objects. |
+| `skills` | TEXT[] | Skills array. |
+| `projects` | JSONB | Array of `{name, role, description, start, end}` objects. |
+| `certificates` | TEXT[] | Certificate names array. |
+| `self_evaluation` | TEXT | Self-assessment paragraph. |
+| `ai_optimized_content` | TEXT | AI-rewritten resume content after optimization. |
+| `ai_score` | INTEGER | AI-assigned resume score (0–100). |
+| `ai_suggestions` | JSONB | Array of AI improvement suggestions. |
+| `embedding` | VECTOR(1536) | AI-generated semantic embedding for this resume. |
+| `is_default` | BOOLEAN | Whether this is the user's default resume for job applications. |
+
+### applications
+
+Tracks job applications submitted by job seekers. Each user can apply to a given job only once.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `id` | UUID | Primary key. |
+| `job_id` | UUID | Foreign key to `jobs.id`. CASCADE DELETE. |
+| `user_id` | UUID | Job seeker's profile ID. CASCADE DELETE. |
+| `recruiter_id` | UUID | Recruiter's profile ID. CASCADE DELETE. |
+| `resume_id` | UUID | Resume used for this application. Nullable. |
+| `status` | TEXT | `pending`, `viewed`, `interview`, `offer`, `rejected`, or `withdrawn`. |
+| `ai_match_score` | INTEGER | AI-computed match score (0–100). |
+| `ai_match_detail` | JSONB | Detailed AI match breakdown by dimension. |
+| `cover_letter` | TEXT | Optional cover letter text. |
+| `created_at` | TIMESTAMPTZ | Application submission timestamp. |
+
+**Unique constraint:** `(job_id, user_id)` — one application per user per job.
+
+### conversations
+
+Chat threads between a job seeker and a recruiter, optionally tied to a specific job. Tracks unread counts for each party.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `id` | UUID | Primary key. |
+| `jobseeker_id` | UUID | Job seeker's profile ID. CASCADE DELETE. |
+| `recruiter_id` | UUID | Recruiter's profile ID. CASCADE DELETE. |
+| `job_id` | UUID | Related job ID. Nullable. SET NULL on job delete. |
+| `last_message` | TEXT | Preview text of the most recent message. |
+| `last_message_at` | TIMESTAMPTZ | Timestamp of the most recent message. |
+| `jobseeker_unread` | INTEGER | Unread message count for the job seeker. |
+| `recruiter_unread` | INTEGER | Unread message count for the recruiter. |
+
+**Unique constraint:** `(jobseeker_id, recruiter_id, job_id)` — one conversation per pair per job.
+
+### messages
+
+Individual chat messages within a conversation. Realtime is enabled on this table.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `id` | UUID | Primary key. |
+| `conversation_id` | UUID | Foreign key to `conversations.id`. CASCADE DELETE. |
+| `sender_id` | UUID | Sender's profile ID. CASCADE DELETE. |
+| `content` | TEXT | Message body. |
+| `message_type` | TEXT | `text`, `image`, `file`, or `system`. |
+| `is_read` | BOOLEAN | Whether the message has been read by the recipient. |
+
+**Index:** `idx_messages_conversation` on `(conversation_id, created_at DESC)` for paginated message loading.
+
+### interviews
+
+Saved AI mock interview sessions, including the full conversation history and the AI feedback report.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `id` | UUID | Primary key. |
+| `user_id` | UUID | Foreign key to `profiles.id`. CASCADE DELETE. |
+| `job_id` | UUID | Target job ID. Nullable. SET NULL on job delete. |
+| `job_title` | TEXT | Snapshot of the job title at interview time. |
+| `status` | TEXT | `active`, `completed`, or `cancelled`. |
+| `messages` | JSONB | Array of `{role, content}` objects where role is `ai` or `user`. |
+| `ai_feedback` | JSONB | Four-dimension evaluation report from the AI. |
+| `ai_score` | INTEGER | Overall AI interview score (0–100). |
+
+## Vector search function
+
+The `match_jobs()` function performs cosine similarity search between a resume embedding and all active job embeddings using pgvector's `<=>` distance operator.
+
+```sql
+CREATE OR REPLACE FUNCTION match_jobs(
+  query_embedding VECTOR(1536),
+  match_count INT DEFAULT 10,
+  match_threshold FLOAT DEFAULT 0.5
+)
+RETURNS TABLE (id UUID, title TEXT, similarity FLOAT)
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  RETURN QUERY
+  SELECT
+    j.id,
+    j.title,
+    1 - (j.embedding <=> query_embedding) AS similarity
+  FROM public.jobs j
+  WHERE j.status = 'active'
+    AND j.embedding IS NOT NULL
+    AND 1 - (j.embedding <=> query_embedding) > match_threshold
+  ORDER BY j.embedding <=> query_embedding
+  LIMIT match_count;
+END;
+$$;
+```
+
+**How it works:** Pass a resume's 1536-dimension embedding as `query_embedding`. The function returns up to `match_count` active jobs with a cosine similarity score above `match_threshold` (default 0.5), ordered from most to least similar. The `matchResumeJob` Edge Function then performs a deeper AI analysis on the top results.
+
+<Note>
+pgvector uses the `<=>` operator for L2 distance. Similarity is computed as `1 - L2 distance`, giving a value in `[0, 1]` where higher means more similar.
+</Note>
+
+## RLS policies
+
+All tables enforce Row Level Security at the database level.
+
+| Table | Read | Write |
+|-------|------|-------|
+| `profiles` | Anyone | Owner only |
+| `companies` | Anyone | Owner (recruiter) only |
+| `jobs` | Anyone (active status) / owner (any status) | Recruiter owner only |
+| `resumes` | Owner + any authenticated user | Owner only |
+| `applications` | Job seeker (own) + recruiter (received) | Both parties (different operations) |
+| `conversations` | Participants only | Participants only |
+| `messages` | Participants only (via conversation check) | Sender only |
+| `interviews` | Owner only | Owner only |
+
+## Storage buckets
+
+| Bucket | Access | Purpose |
+|--------|--------|---------|
+| `resumes` | Private | Uploaded PDF resumes. Users can only read/write files under their own user ID path. |
+| `avatars` | Public | User and company avatars. Anyone can read; uploads are scoped by path. |
+
+## Triggers
+
+| Trigger | Table | Effect |
+|---------|-------|--------|
+| `on_auth_user_created` | `auth.users` | Inserts a new row into `profiles` automatically after user registration. |
+| `trigger_profiles_updated_at` | `profiles` | Sets `updated_at = NOW()` on every update. |
+| `trigger_companies_updated_at` | `companies` | Sets `updated_at = NOW()` on every update. |
+| `trigger_jobs_updated_at` | `jobs` | Sets `updated_at = NOW()` on every update. |
+| `trigger_resumes_updated_at` | `resumes` | Sets `updated_at = NOW()` on every update. |
+| `trigger_applications_updated_at` | `applications` | Sets `updated_at = NOW()` on every update. |
+| `trigger_interviews_updated_at` | `interviews` | Sets `updated_at = NOW()` on every update. |
+
+<CardGroup cols={2}>
+  <Card title="Edge Functions" icon="bolt" href="/architecture/edge-functions">
+    How the 6 Deno Edge Functions use this schema to deliver AI features.
+  </Card>
+  <Card title="Security model" icon="shield" href="/architecture/security">
+    RLS policies, JWT verification, and key isolation explained in depth.
+  </Card>
+</CardGroup>

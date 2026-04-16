@@ -1,0 +1,187 @@
+---
+title: "Deploy KirinGo to Vercel and Supabase"
+description: "Deploy the Vue 3 SPA to Vercel and push six Deno Edge Functions to Supabase to enable AI resume, matching, and chat features in production."
+---
+
+KirinGo has a two-part deployment: the Vue 3 frontend goes to Vercel, and the AI backend runs as Supabase Edge Functions on Deno. Both parts must be deployed for full functionality — the frontend alone is missing AI resume optimization, parsing, job matching, and the chat assistant.
+
+## Deploy Edge Functions
+
+The six Edge Functions handle all server-side AI work. They run on Deno in Supabase's infrastructure and use your `OPENAI_API_KEY` secret to call the OpenAI API.
+
+<Steps>
+  <Step title="Install the Supabase CLI">
+    Install the Supabase CLI using the method for your platform:
+
+    ```bash
+    # macOS (Homebrew)
+    brew install supabase/tap/supabase
+
+    # npm (all platforms)
+    npm install -g supabase
+    ```
+
+    For other installation options, see the [Supabase CLI installation guide](https://supabase.com/docs/guides/cli/installation).
+  </Step>
+
+  <Step title="Log in to Supabase">
+    ```bash
+    supabase login
+    ```
+
+    This opens a browser window to authorize the CLI with your Supabase account. Confirm the authorization to complete login.
+  </Step>
+
+  <Step title="Set your OpenAI API key as a secret">
+    All six Edge Functions share a single `OPENAI_API_KEY` secret. Set it once using your Supabase project ref:
+
+    ```bash
+    supabase secrets set OPENAI_API_KEY=your-openai-api-key --project-ref your-project-ref
+    ```
+
+    <Note>
+      Find your project ref in **Supabase Dashboard → Settings → General → Project ID**. It is a short alphanumeric string like `abcdefghijklmnop`.
+    </Note>
+
+    The `OPENAI_API_KEY` is stored encrypted in Supabase and is never exposed to the frontend. All AI calls originate from the Edge Functions running in Supabase's infrastructure.
+  </Step>
+
+  <Step title="Deploy all Edge Functions">
+    From the root of the cloned repository, run:
+
+    ```bash
+    supabase functions deploy
+    ```
+
+    This deploys all six functions at once:
+
+    | Function | Purpose |
+    |---|---|
+    | `optimizeResume` | AI resume scoring and inline optimization suggestions |
+    | `matchResumeJob` | Semantic vector search + AI match analysis |
+    | `parseResume` | PDF resume → structured JSON extraction |
+    | `parseJob` | Job description parsing and embedding generation |
+    | `generateChatMessage` | AI-suggested chat replies for conversations |
+    | `interviewAI` | AI mock interview (backup; frontend uses direct streaming) |
+
+    After deployment, open **Supabase Dashboard → Edge Functions** to confirm all six functions show a **Deployed** status.
+  </Step>
+</Steps>
+
+## Deploy to Vercel
+
+<Tabs>
+  <Tab title="Git integration (recommended)">
+    Git integration is the easiest approach — Vercel automatically redeploys whenever you push to your repository.
+
+    <Steps>
+      <Step title="Push your code to GitHub">
+        Make sure your local repository is pushed to a GitHub repository you own or have admin access to.
+      </Step>
+      <Step title="Import the project in Vercel">
+        1. Log in to [Vercel](https://vercel.com/).
+        2. Click **New Project**.
+        3. Select **Import Git Repository** and choose your KirinGo repository.
+      </Step>
+      <Step title="Add environment variables">
+        In the **Environment Variables** section of the project setup, add all the variables from your `.env` file:
+
+        - `VITE_SUPABASE_URL`
+        - `VITE_SUPABASE_ANON_KEY`
+        - `VITE_INTERVIEW_API_KEY`
+        - `VITE_INTERVIEW_API_BASE_URL`
+        - `VITE_INTERVIEW_MODEL`
+        - Any additional AI provider keys you configured
+
+        These must be added before the first deploy so they are baked into the Vite build.
+      </Step>
+      <Step title="Deploy">
+        Click **Deploy**. Vercel will build the project with `vue-tsc -b && vite build` and publish the `dist/` output. The build typically takes under two minutes.
+      </Step>
+    </Steps>
+  </Tab>
+  <Tab title="Vercel CLI">
+    Use the Vercel CLI to deploy from your local machine without a GitHub connection.
+
+    ```bash
+    npm i -g vercel
+    vercel login
+    vercel
+    ```
+
+    Follow the interactive prompts to link the project to your Vercel account. On first run, Vercel will ask for project settings — accept the defaults for a Vue/Vite project. Add your environment variables through the Vercel dashboard or by passing `--env` flags.
+  </Tab>
+</Tabs>
+
+<Note>
+  The repository includes a `vercel.json` that configures a catch-all rewrite rule for Vue Router's HTML5 history mode. All routes are served by `index.html`, preventing 404 errors on page refresh. No additional Vercel configuration is required.
+
+  ```json
+  {
+    "rewrites": [
+      {
+        "source": "/(.*)",
+        "destination": "/index.html"
+      }
+    ]
+  }
+  ```
+</Note>
+
+## Configure auth URLs
+
+Supabase needs to know your production domain to allow authentication redirects (email confirmation links, password resets).
+
+<Steps>
+  <Step title="Open URL configuration">
+    In your Supabase dashboard, go to **Authentication → URL Configuration**.
+  </Step>
+  <Step title="Set the site URL">
+    Update **Site URL** to your production domain:
+
+    ```
+    https://your-domain.vercel.app
+    ```
+  </Step>
+  <Step title="Add redirect URLs">
+    In the **Redirect URLs** list, add both your local and production origins:
+
+    ```
+    http://localhost:3000/*
+    https://your-domain.vercel.app/*
+    ```
+
+    Without the production redirect URL, email confirmation and password reset links will fail in production.
+  </Step>
+</Steps>
+
+## Configure Storage CORS
+
+If users encounter errors uploading avatars, add your domains to the Storage CORS allowlist.
+
+<Steps>
+  <Step title="Open Storage settings">
+    In your Supabase dashboard, go to **Storage → Settings**.
+  </Step>
+  <Step title="Add allowed origins">
+    In the CORS configuration section, add:
+
+    ```
+    http://localhost:3000
+    https://your-domain.vercel.app
+    ```
+
+    Save the settings. Avatar uploads should work immediately — no redeployment needed.
+  </Step>
+</Steps>
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="Supabase setup reference" icon="database" href="/configuration/supabase-setup">
+    Detailed reference for configuring authentication, RLS policies, storage buckets, and Realtime.
+  </Card>
+  <Card title="Edge Functions architecture" icon="bolt" href="/architecture/edge-functions">
+    Learn how KirinGo's six Edge Functions work, what they call, and how to extend them.
+  </Card>
+</CardGroup>

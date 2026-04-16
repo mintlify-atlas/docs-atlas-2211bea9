@@ -1,0 +1,256 @@
+---
+title: "Supabase Edge Functions in KirinGo"
+description: "Input/output reference for KirinGo's 6 Deno Edge Functions: optimizeResume, matchResumeJob, parseResume, parseJob, generateChatMessage, and interviewAI."
+---
+
+KirinGo runs 6 Edge Functions on Supabase's Deno runtime. They handle all server-side AI workloads: resume parsing, resume optimization, job parsing, resume-job matching, chat suggestions, and mock interview (backup). Every function verifies the caller's Supabase JWT before processing any request, keeping the `OPENAI_API_KEY` secret server-side and never exposing it to the browser.
+
+## Authentication pattern
+
+All Edge Functions share the same JWT verification pattern at the top of their handler. Any request without a valid token receives a `401` immediately.
+
+```typescript
+const authHeader = req.headers.get('Authorization')
+if (!authHeader) {
+  return new Response(JSON.stringify({ error: 'Unauthorized' }), { status: 401 })
+}
+const token = authHeader.replace('Bearer ', '')
+const { data: { user }, error } = await supabase.auth.getUser(token)
+if (!user || error) {
+  return new Response(JSON.stringify({ error: 'Invalid token' }), { status: 401 })
+}
+```
+
+The verified `user.id` is then used to scope all database operations within the function, so even a valid JWT cannot access another user's data.
+
+## Functions
+
+<AccordionGroup>
+  <Accordion title="optimizeResume — AI resume optimization">
+    Analyzes a resume and returns a four-dimension score plus a list of specific improvement suggestions. Each suggestion can be individually accepted in the KirinGo UI to rewrite that section of the resume in place.
+
+    **Location:** `supabase/functions/optimizeResume/index.ts`
+
+    **Input**
+
+    ```typescript
+    {
+      resume: {
+        basic_info: { name: string },
+        self_evaluation: string,
+        experience: ResumeExperience[],
+        projects: ResumeProject[],
+        skills: string[]
+      }
+    }
+    ```
+
+    **Output**
+
+    ```typescript
+    {
+      score: number,                    // 0-100 overall score
+      optimized_evaluation: string,     // Rewritten self-evaluation
+      suggestions: [
+        {
+          category: string,             // 自我评价 | 工作经历 | 项目经历 | 技能描述
+          original: string,             // Original text
+          optimized: string,            // AI-rewritten text
+          reason: string                // Why this change was suggested
+        }
+      ],
+      overall_feedback: string          // Summary feedback paragraph
+    }
+    ```
+
+    **How it works:** Uses GPT-4 with JSON mode (`temperature: 0.3`) to produce structured, deterministic output. The model evaluates five dimensions: self-evaluation clarity, quantified work experience, project highlights, skills ordering, and overall structure.
+  </Accordion>
+
+  <Accordion title="matchResumeJob — AI job-resume match analysis">
+    Computes a detailed match score between a resume and a job posting across four dimensions: skills, experience, education, and location.
+
+    **Location:** `supabase/functions/matchResumeJob/index.ts`
+
+    **Input**
+
+    ```typescript
+    {
+      resume: {
+        basic_info: { name: string, city: string },
+        skills: string[],
+        education: ResumeEducation[],
+        experience: ResumeExperience[]
+      },
+      job: {
+        title: string,
+        company_name: string,
+        city: string,
+        salary_min: number,
+        salary_max: number,
+        requirements: string,
+        tags: string[],
+        experience: string,
+        education: string
+      }
+    }
+    ```
+
+    **Output**
+
+    ```typescript
+    {
+      score: number,                    // Overall match score 0-100
+      dimensions: {
+        skills: number,                 // Skills match 0-100
+        experience: number,             // Experience match 0-100
+        education: number,              // Education match 0-100
+        location: number                // Location match 0-100
+      },
+      strengths: string[],              // Candidate advantages for this role
+      gaps: string[],                   // Areas where the candidate falls short
+      suggestions: string[]             // Actionable improvement recommendations
+    }
+    ```
+
+    **How it works:** The pgvector `match_jobs()` function first identifies candidate jobs by cosine similarity on resume and job embeddings. `matchResumeJob` then performs a deeper qualitative AI analysis on the matched pair, producing the human-readable breakdown shown in the job detail view.
+  </Accordion>
+
+  <Accordion title="parseResume — PDF resume parsing">
+    Extracts structured data from resume text and returns a normalized JSON object ready to be saved to the `resumes` table.
+
+    **Location:** `supabase/functions/parseResume/index.ts`
+
+    **Input**
+
+    ```typescript
+    {
+      fileContent: string,   // Text content extracted from the PDF on the frontend
+      fileType: string       // e.g. "application/pdf"
+    }
+    ```
+
+    **Output**
+
+    ```typescript
+    {
+      basic_info: {
+        name: string, gender: string, age: number,
+        phone: string, email: string, city: string
+      },
+      education: [
+        { school: string, degree: string, major: string, start: string, end: string }
+      ],
+      experience: [
+        { company: string, position: string, start: string, end: string, description: string }
+      ],
+      skills: string[],
+      projects: [
+        { name: string, role: string, description: string, start: string, end: string }
+      ],
+      certificates: string[],
+      self_evaluation: string
+    }
+    ```
+
+    **How it works:** Uses GPT-4 JSON mode (`temperature: 0.1`) for highly reliable, deterministic extraction. The PDF is read and converted to plain text by the frontend before being sent to this function; the function only sees text, not binary PDF data.
+  </Accordion>
+
+  <Accordion title="parseJob — Job description parsing and embedding">
+    Parses a job posting's text fields and generates a 1536-dimension embedding that is saved directly to the `jobs` table. This embedding powers the pgvector semantic search used by the matching feature.
+
+    **Location:** `supabase/functions/parseJob/index.ts`
+
+    **Input**
+
+    ```typescript
+    {
+      jobId: string,         // UUID of the existing jobs row to update
+      title: string,
+      description: string,
+      requirements: string,
+      tags: string[]
+    }
+    ```
+
+    **Output**
+
+    ```typescript
+    {
+      success: boolean,
+      embeddingLength: number   // Should be 1536
+    }
+    ```
+
+    **How it works:** The function concatenates the job's title, description, requirements, and tags into a single string, calls the OpenAI Embeddings API (`text-embedding-ada-002` or equivalent) to produce a 1536-dimension vector, and writes it directly to `jobs.embedding` using the Supabase service role key. The embedding is later used by `match_jobs()` for cosine similarity search.
+
+    <Note>
+    `parseJob` uses the `SUPABASE_SERVICE_ROLE_KEY` internally to write the embedding back to the database. This key is only available as a server-side secret and is never sent to the browser.
+    </Note>
+  </Accordion>
+
+  <Accordion title="generateChatMessage — AI chat reply suggestions">
+    Generates three contextual reply suggestions for the current user based on recent conversation history and job context.
+
+    **Location:** `supabase/functions/generateChatMessage/index.ts`
+
+    **Input**
+
+    ```typescript
+    {
+      context: string,           // Additional context string (optional)
+      role: 'jobseeker' | 'recruiter',
+      recentMessages: [
+        { role: string, content: string }
+      ],
+      jobInfo: {
+        title: string,
+        company: string
+      } | null
+    }
+    ```
+
+    **Output**
+
+    ```typescript
+    {
+      suggestions: string[]   // Array of 3 suggested reply strings
+    }
+    ```
+
+    **How it works:** Uses GPT-4 with a higher temperature (`0.8`) to produce varied, natural-sounding suggestions. The system prompt adapts based on whether the caller is a job seeker or recruiter. Each suggestion is 20–80 characters and represents a different conversational intent (inquiry, confirmation, expressing interest, etc.).
+  </Accordion>
+
+  <Accordion title="interviewAI — AI mock interview (backup)">
+    A server-side Edge Function implementation of the AI mock interview feature.
+
+    **Location:** `supabase/functions/interviewAI/index.ts`
+
+    **Current status:** The frontend currently connects directly to the LLM provider using Server-Sent Events for streaming output, which provides a lower-latency, character-by-character experience and avoids Edge Function execution time limits. This function exists as a backup and alternative deployment approach if a server-side implementation is needed (for example, to hide the LLM provider from the client or enforce rate limiting centrally).
+  </Accordion>
+</AccordionGroup>
+
+## Deploy and manage
+
+```bash
+# Deploy all 6 functions at once
+supabase functions deploy
+
+# Deploy a single function
+supabase functions deploy optimizeResume --project-ref your-project-ref
+
+# Set the required OpenAI secret (shared by all functions)
+supabase secrets set OPENAI_API_KEY=your-openai-api-key --project-ref your-project-ref
+
+# Test a function locally (serves on localhost with hot reload)
+supabase functions serve optimizeResume --env-file .env
+```
+
+To view logs for a deployed function, go to **Supabase Dashboard → Edge Functions → [function name] → Logs**. Logs include both stdout output and any unhandled exceptions.
+
+<Note>
+All Edge Functions share the `OPENAI_API_KEY` secret. Set it once with `supabase secrets set` and all functions will have access to it automatically.
+</Note>
+
+<Card title="Security model" icon="shield" href="/architecture/security">
+  How JWT verification, RLS, and key isolation work together to protect your data.
+</Card>

@@ -1,97 +1,67 @@
 ---
-title: "Introduction"
-description: "Welcome to the new home for your documentation"
+title: "KirinGo: AI-Powered Intelligent Recruitment Platform"
+description: "KirinGo (麒麟智聘) connects job seekers and recruiters through AI resume optimization, semantic job matching, mock interviews, and real-time chat."
 ---
 
-## Setting up
+KirinGo (麒麟智聘) is a full-stack AI-powered recruitment platform built on Vue 3 and Supabase. It bridges the gap between talented job seekers and great companies by deeply integrating AI into every step of the hiring process — from resume creation to interview preparation to real-time communication.
 
-Get your documentation site up and running in minutes.
-
-<Card
-  title="Start here"
-  icon="rocket"
-  href="/quickstart"
-  horizontal
->
-  Follow our three step quickstart guide.
-</Card>
-
-## Make it yours
-
-Design a docs site that looks great and empowers your users.
-
-<Columns cols={2}>
-  <Card
-    title="Edit locally"
-    icon="pen-to-square"
-    href="/development"
-  >
-    Edit your docs locally and preview them in real time.
+<CardGroup cols={2}>
+  <Card title="Quick Start" icon="rocket" href="/quickstart">
+    Set up your Supabase project and run KirinGo locally in under 15 minutes.
   </Card>
-  <Card
-    title="Customize your site"
-    icon="palette"
-    href="/essentials/settings"
-  >
-    Customize the design and colors of your site to match your brand.
+  <Card title="Deploy to Production" icon="cloud" href="/deployment">
+    Deploy the frontend to Vercel and configure Supabase Edge Functions for AI features.
   </Card>
-    <Card
-    title="Set up navigation"
-    icon="map"
-    href="/essentials/navigation"
-  >
-    Organize your docs to help users find what they need and succeed with your product.
+  <Card title="Job Seeker Features" icon="user" href="/features/job-seeker">
+    Explore resume management, AI job matching, mock interviews, and application tracking.
   </Card>
-  <Card
-    title="API documentation"
-    icon="terminal"
-    href="/api-reference/introduction"
-  >
-    Auto-generate API documentation from OpenAPI specifications.
+  <Card title="Recruiter Features" icon="briefcase" href="/features/recruiter">
+    Discover candidate search, job posting with AI assistance, and application management.
   </Card>
-</Columns>
+</CardGroup>
 
-## Create beautiful pages
+## What KirinGo does
 
-Everything you need to create world-class documentation.
+KirinGo provides a warm, minimal interface for both job seekers and recruiters — with a dual-role system that lets a single account switch between both perspectives. Every core workflow is augmented by AI:
 
-<Columns cols={2}>
-  <Card
-    title="Write with MDX"
-    icon="pen-fancy"
-    href="/essentials/markdown"
-  >
-    Use MDX to style your docs pages.
-  </Card>
-  <Card
-    title="Code samples"
-    icon="code"
-    href="/essentials/code"
-  >
-    Add sample code to demonstrate how to use your product.
-  </Card>
-  <Card
-    title="Images"
-    icon="image"
-    href="/essentials/images"
-  >
-    Display images and other media.
-  </Card>
-  <Card
-    title="Reusable snippets"
-    icon="recycle"
-    href="/essentials/reusable-snippets"
-  >
-    Write once and reuse across your docs.
-  </Card>
-</Columns>
+- **AI Resume Optimization** — Four-dimension scoring and one-click suggestion acceptance
+- **Semantic Job Matching** — pgvector cosine similarity between resume and job embeddings
+- **AI Mock Interviews** — Streaming AI interviewer with multi-dimension evaluation reports
+- **Real-Time Chat** — Supabase Realtime-powered messaging between both parties
+- **AI Chat Assistant** — Contextual reply suggestions directly in the chat window
 
-## Need inspiration?
+<CardGroup cols={2}>
+  <Card title="AI Capabilities" icon="brain" href="/features/ai-capabilities">
+    Learn how each AI feature works, from resume parsing to vector-based job matching.
+  </Card>
+  <Card title="Real-Time Chat" icon="comments" href="/features/realtime-chat">
+    Understand the messaging system, read receipts, and AI reply assistance.
+  </Card>
+  <Card title="Architecture Overview" icon="diagram-project" href="/architecture/overview">
+    Explore the system design: Vue 3 frontend, Supabase backend, and Edge Functions.
+  </Card>
+  <Card title="Database Schema" icon="database" href="/architecture/database-schema">
+    Full documentation of all 8 tables, RLS policies, and vector search functions.
+  </Card>
+</CardGroup>
 
-<Card
-  title="See complete examples"
-  icon="stars"
-  href="https://mintlify.com/customers"
->
-  Browse our showcase of exceptional documentation sites.
-</Card>
+## Get up and running
+
+<Steps>
+  <Step title="Clone the repository">
+    Clone KirinGo and install dependencies with `npm install`.
+  </Step>
+  <Step title="Create a Supabase project">
+    Sign up at [supabase.com](https://supabase.com), create a new project, and run `supabase/schema.sql` in the SQL editor.
+  </Step>
+  <Step title="Configure environment variables">
+    Add your Supabase URL, anon key, and AI provider API keys to a `.env` file.
+  </Step>
+  <Step title="Deploy Edge Functions">
+    Use the Supabase CLI to deploy the 6 AI Edge Functions that power resume parsing, matching, and optimization.
+  </Step>
+</Steps>
+
+<Note>
+  KirinGo is free to self-host. The Supabase free tier provides enough capacity for personal projects and moderate traffic.
+</Note>

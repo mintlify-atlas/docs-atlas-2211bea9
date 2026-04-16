@@ -1,0 +1,157 @@
+---
+title: "Extend KirinGo with new pages and features"
+description: "Add Vue pages with dynamic routes, scaffold Supabase Edge Functions with JWT auth, write database operations in database.ts, and follow KirinGo's naming conventions."
+---
+
+KirinGo has a small set of conventions that every contributor should follow. Understanding them makes it easy to add a new page, Edge Function, or database operation without touching existing code or breaking the type system. This guide walks through each extension point with concrete examples.
+
+## Code Conventions
+
+Consistency in naming and structure is enforced across the entire codebase:
+
+- **Component files** use PascalCase: `JobCard.vue`, `AppHeader.vue`
+- **Utility and composable files** use camelCase: `useToast.ts`, `useRealtime.ts`
+- **All TypeScript types** are exported from `src/types/index.ts` — never define types inline in components
+- **UI text and code comments** are primarily in Chinese, matching the project's established convention
+- **Pinia stores** use Setup (function-based) style — not the Options API style
+- **Database operations** go exclusively through `src/lib/database.ts` — never write Supabase queries directly inside a component or composable
+- **All page components** use dynamic imports for route-based code splitting
+
+## Adding a New Page
+
+<Steps>
+  <Step title="Create the Vue file">
+    Add a new `.vue` file inside `src/pages/` or the appropriate subdirectory (e.g., `src/pages/recruiter/` for recruiter-only pages). Use PascalCase for the filename.
+  </Step>
+  <Step title="Register the route">
+    Open `src/router/index.ts` and add a new route object using a dynamic import so the page is code-split automatically:
+
+    ```typescript
+    {
+      path: '/my-new-page',
+      name: 'MyNewPage',
+      component: () => import('@/pages/MyNewPage.vue'),
+    }
+    ```
+  </Step>
+  <Step title="Add auth or role guards if needed">
+    Protect the route by adding `meta` flags. The global `beforeEach` guard in `src/router/index.ts` reads these automatically:
+
+    ```typescript
+    {
+      path: '/my-new-page',
+      name: 'MyNewPage',
+      component: () => import('@/pages/MyNewPage.vue'),
+      meta: { requiresAuth: true },          // redirect to /auth/login if not signed in
+      // meta: { requiresAuth: true, role: 'recruiter' },  // recruiter-only
+    }
+    ```
+  </Step>
+  <Step title="Add to navigation if required">
+    If the page should appear in the top navigation bar, add the corresponding link inside `src/components/AppHeader.vue`.
+  </Step>
+</Steps>
+
+## Adding a New Supabase Edge Function
+
+Edge Functions run on Deno and handle all server-side AI operations. The `OPENAI_API_KEY` secret is shared across all functions via Supabase Secrets.
+
+<Steps>
+  <Step title="Scaffold the function">
+    ```bash
+    supabase functions new myFunction
+    ```
+
+    This creates `supabase/functions/myFunction/index.ts`.
+  </Step>
+  <Step title="Verify the JWT at the top of every function">
+    All Edge Functions must authenticate the caller before doing any work. Add this block at the very top of your handler:
+
+    ```typescript
+    const authHeader = req.headers.get('Authorization')
+    if (!authHeader) {
+      return new Response(JSON.stringify({ error: 'Unauthorized' }), { status: 401 })
+    }
+    const token = authHeader.replace('Bearer ', '')
+    const { data: { user }, error } = await supabase.auth.getUser(token)
+    if (!user || error) {
+      return new Response(JSON.stringify({ error: 'Invalid token' }), { status: 401 })
+    }
+    ```
+  </Step>
+  <Step title="Implement your function logic">
+    Use `user.id` from the verified token to scope any database operations to the authenticated user.
+  </Step>
+  <Step title="Deploy the function">
+    ```bash
+    supabase functions deploy myFunction --project-ref your-project-ref
+    ```
+
+    You can find your project ref in Supabase → Settings → General → Project ID.
+  </Step>
+</Steps>
+
+## Adding a New Database Operation
+
+All Supabase queries are centralised in `src/lib/database.ts`. This keeps components free of data-fetching logic and makes it easy to find, test, and update queries.
+
+**Before adding a query:**
+
+1. Define the new TypeScript type (if needed) in `src/types/index.ts` and export it
+2. Import the Supabase client at the top of `database.ts`:
+
+   ```typescript
+   import { supabase } from './supabase'
+   ```
+
+3. Add your function following the existing pattern — always `throw error` instead of returning it, so callers can use try/catch consistently:
+
+```typescript
+export async function fetchJobs(): Promise<Job[]> {
+  const { data, error } = await supabase
+    .from('jobs')
+    .select('*, companies(*)')
+    .eq('status', 'active')
+    .order('created_at', { ascending: false })
+
+  if (error) throw error
+  return data
+}
+```
+
+## State Management (Pinia)
+
+Stores live in `src/stores/` and all use the Setup store style (a `defineStore` call wrapping a function that returns reactive state and actions).
+
+The four existing stores are:
+
+| Store | File | Responsibility |
+|---|---|---|
+| Auth | `auth.ts` | User session, sign in/out, profile sync |
+| Role | `role.ts` | Current role (jobseeker / recruiter), persisted to localStorage |
+| Chat | `chat.ts` | Conversation list, unread counts, delete conversation |
+| Theme | `theme.ts` | Light / dark / auto mode, persisted to localStorage |
+
+When creating a new store, import and call it inside `<script setup>` components — never instantiate stores outside of Vue components or composables.
+
+## Useful Composables
+
+These composables in `src/composables/` are available throughout the app:
+
+| Composable | File | What it does |
+|---|---|---|
+| `useToast` | `useToast.ts` | Show `success`, `error`, or `info` toast notifications |
+| `useModal` | `useModal.ts` | Manage modal open/close state with a single boolean ref |
+| `useLoading` | `useLoading.ts` | Wrap async operations with a reactive `loading` boolean |
+| `useDebounce` | `useDebounce.ts` | Debounce a value by a configurable delay in milliseconds |
+| `useRealtime` | `useRealtime.ts` | Subscribe to Supabase Realtime channels with automatic cleanup on unmount |
+| `useIntersectionObserver` | `useIntersectionObserver.ts` | Infinite scroll via `IntersectionObserver`, auto-disconnects on unmount |
+
+<CardGroup cols={2}>
+  <Card title="Troubleshooting" icon="wrench" href="/development/troubleshooting">
+    Diagnose the most common development and deployment issues.
+  </Card>
+  <Card title="Edge Functions" icon="bolt" href="/architecture/edge-functions">
+    Deep dive into the six AI Edge Functions and how they are structured.
+  </Card>
+</CardGroup>

@@ -1,0 +1,136 @@
+---
+title: Set up Supabase for KirinGo
+description: "Create a Supabase project, enable pgvector, run schema.sql to build all 8 tables with RLS, configure email auth redirect URLs, and get your API credentials."
+---
+
+Supabase is the backbone of KirinGo. A single Supabase project provides PostgreSQL (with pgvector for semantic search), user authentication, file storage for resumes and avatars, realtime messaging, and six Edge Functions for AI operations — all without managing separate infrastructure. The free tier is sufficient for personal projects and moderate traffic.
+
+<Note>
+Complete this setup before running `npm run dev` or deploying to Vercel. The app degrades gracefully when Supabase is unreachable, but AI features, authentication, and data persistence all require a connected project.
+</Note>
+
+## Create a Supabase project
+
+1. Go to [app.supabase.com](https://app.supabase.com) and sign in.
+2. Click **New project**.
+3. Choose an organization, enter a project name (e.g. `kiringo`), set a strong database password, and select the region closest to your users.
+4. Click **Create new project** and wait 2–3 minutes for initialization to complete.
+
+## Enable extensions and run schema
+
+KirinGo requires two PostgreSQL extensions (`vector` for semantic search and `uuid-ossp` for UUID generation) and a complete schema with 8 tables, RLS policies, triggers, and storage buckets.
+
+<Steps>
+  <Step title="Open the SQL editor">
+    In the Supabase Dashboard, click **SQL Editor** in the left sidebar, then click **New query**.
+  </Step>
+
+  <Step title="Enable extensions">
+    Paste and run the following:
+
+    ```sql
+    create extension vector;
+    create extension "uuid-ossp";
+    ```
+
+    Click **Run**. Both extensions must succeed before importing the schema.
+  </Step>
+
+  <Step title="Import the full schema">
+    Open `supabase/schema.sql` from the KirinGo repository, copy the entire contents, paste into the SQL Editor, and click **Run**.
+
+    After a successful run you should see all of the following created:
+
+    - **8 tables**: `profiles`, `companies`, `jobs`, `resumes`, `applications`, `conversations`, `messages`, `interviews`
+    - **RLS policies** on every table, scoped by user identity
+    - **`on_auth_user_created` trigger** — automatically inserts a `profiles` row whenever a new user registers
+    - **`match_jobs()` function** — vector cosine-similarity search returning job IDs and similarity scores
+    - **`updated_at` triggers** on all tables that track modification time
+    - **2 storage buckets**: `resumes` (private, user-scoped) and `avatars` (public)
+    - **Realtime** enabled on `messages` and `conversations` tables
+
+    Verify by clicking **Table Editor** in the left sidebar — all 8 tables should appear.
+  </Step>
+</Steps>
+
+## Configure email authentication
+
+<Steps>
+  <Step title="Enable the email provider">
+    Go to **Authentication → Providers → Email** and ensure **Enable Email provider** is checked.
+  </Step>
+
+  <Step title="Disable email confirmation (optional)">
+    If you want users to log in immediately after registering without confirming their email, uncheck **Confirm email** and save. This is recommended for development and demo environments.
+  </Step>
+</Steps>
+
+## Configure auth redirect URLs
+
+Supabase validates redirect URLs after OAuth and magic-link flows. You must allowlist both your local and production origins.
+
+<Steps>
+  <Step title="Set the site URL">
+    Go to **Authentication → URL Configuration**.
+
+    Set **Site URL** to your primary domain:
+    - Development: `http://localhost:3000`
+    - Production: `https://your-project.vercel.app`
+  </Step>
+
+  <Step title="Add redirect URLs">
+    Under **Redirect URLs**, add:
+
+    ```
+    http://localhost:3000/*
+    https://your-project.vercel.app/*
+    ```
+
+    Replace `your-project` with your actual Vercel subdomain or custom domain.
+  </Step>
+</Steps>
+
+## Get your API keys
+
+<Steps>
+  <Step title="Copy the project URL and anon key">
+    Go to **Settings → API**.
+
+    - Copy **Project URL** → this is your `VITE_SUPABASE_URL`
+    - Copy **anon public** key → this is your `VITE_SUPABASE_ANON_KEY`
+
+    Add both to your `.env` file. See [Environment variables](/configuration/environment-variables) for the full `.env` template.
+  </Step>
+</Steps>
+
+## Configure storage CORS (if needed)
+
+If you encounter CORS errors when uploading avatars, the storage bucket needs to allowlist your origins.
+
+<Steps>
+  <Step title="Open storage settings">
+    Go to **Storage → Settings** (gear icon in the Storage section).
+  </Step>
+
+  <Step title="Add allowed origins">
+    In the **CORS** configuration section, add your origins:
+
+    ```
+    http://localhost:3000
+    https://your-project.vercel.app
+    ```
+
+    Save the settings.
+  </Step>
+</Steps>
+
+---
+
+<CardGroup cols={2}>
+  <Card title="Environment variables" icon="key" href="/configuration/environment-variables">
+    Full reference for every variable, including AI provider keys and Edge Function secrets.
+  </Card>
+  <Card title="Deployment" icon="rocket" href="/deployment">
+    Deploy the frontend to Vercel and push Edge Functions to Supabase.
+  </Card>
+</CardGroup>

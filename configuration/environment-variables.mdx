@@ -1,0 +1,119 @@
+---
+title: KirinGo environment variable reference
+description: "All environment variables for KirinGo: required Supabase credentials, three AI provider key groups for mock interviews, and the Edge Function OPENAI_API_KEY secret."
+---
+
+KirinGo reads its runtime configuration from environment variables at build time. Variables fall into two categories: **Supabase connection** variables that wire up the database, auth, and storage backend, and **AI provider keys** that power the frontend mock interview feature. You need at least the two Supabase variables and one AI provider group for a fully functional deployment.
+
+<Note>
+Variables prefixed with `VITE_` are embedded into the compiled JavaScript bundle by Vite at build time. They are visible to anyone who inspects your frontend assets. Never put secret server-side keys (such as `OPENAI_API_KEY`) in a `VITE_` variable.
+</Note>
+
+## Required variables
+
+Both of these must be set or the app will fail to connect to Supabase.
+
+<ParamField path="env.VITE_SUPABASE_URL" type="string" required>
+  Your Supabase project URL. Found in **Settings → API → Project URL**.
+  Example: `https://abcdefghijkl.supabase.co`
+</ParamField>
+
+<ParamField path="env.VITE_SUPABASE_ANON_KEY" type="string" required>
+  Your Supabase anonymous public key. Found in **Settings → API → anon public**.
+  This key is intentionally safe to expose client-side — it carries no elevated privileges and is protected by Row Level Security policies on every table.
+</ParamField>
+
+<Warning>
+`VITE_SUPABASE_ANON_KEY` is designed to be public. It is the **anonymous key**, not the service role key. Row Level Security enforces what users can access. Never use the `service_role` key in frontend code.
+</Warning>
+
+## AI interview variables
+
+At least one of the three groups below must be configured for the mock interview feature to work. `interviewConfig.ts` resolves them in the following priority order:
+
+1. `VITE_INTERVIEW_API_KEY` (highest priority)
+2. `VITE_CHATANYWHERE_API_KEY` (fallback)
+3. `VITE_DEEPSEEK_API_KEY` (last fallback)
+
+### Primary group (`VITE_INTERVIEW_*`)
+
+<ParamField path="env.VITE_INTERVIEW_API_KEY" type="string">
+  Primary API key for the interview feature. Accepts any OpenAI-compatible key (ChatAnywhere, OpenAI, or similar). Takes precedence over all other interview keys.
+</ParamField>
+
+<ParamField path="env.VITE_INTERVIEW_API_BASE_URL" type="string" default="https://api.chatanywhere.tech/v1">
+  Base URL for the primary interview API. Must end with `/v1`. Defaults to the ChatAnywhere endpoint when `VITE_INTERVIEW_API_KEY` is set.
+  Example: `https://api.chatanywhere.tech/v1`
+</ParamField>
+
+<ParamField path="env.VITE_INTERVIEW_MODEL" type="string" default="gpt-4o-mini">
+  Model name to use with the primary interview API.
+  Example: `gpt-4o-mini`
+</ParamField>
+
+### ChatAnywhere fallback
+
+<ParamField path="env.VITE_CHATANYWHERE_API_KEY" type="string">
+  ChatAnywhere API key. Used when `VITE_INTERVIEW_API_KEY` is not set. ChatAnywhere provides OpenAI-compatible access at reduced cost.
+</ParamField>
+
+### DeepSeek fallback
+
+<ParamField path="env.VITE_DEEPSEEK_API_KEY" type="string">
+  DeepSeek API key. Used as the last fallback when neither `VITE_INTERVIEW_API_KEY` nor `VITE_CHATANYWHERE_API_KEY` is set.
+</ParamField>
+
+<ParamField path="env.VITE_DEEPSEEK_BASE_URL" type="string" default="https://api.deepseek.com/v1">
+  Base URL for the DeepSeek API.
+  Example: `https://api.deepseek.com/v1`
+</ParamField>
+
+<ParamField path="env.VITE_DEEPSEEK_MODEL" type="string" default="deepseek-chat">
+  Model name to use with DeepSeek.
+  Example: `deepseek-chat`
+</ParamField>
+
+## Complete `.env` example
+
+Create a `.env` file in the project root. This file is listed in `.gitignore` — never commit it.
+
+```env
+# ── Supabase (required) ──────────────────────────────────
+VITE_SUPABASE_URL=https://your-project-id.supabase.co
+VITE_SUPABASE_ANON_KEY=your-anon-public-key
+
+# ── AI mock interview (at least one group required) ──────
+
+# Option A: Primary group (ChatAnywhere or OpenAI-compatible)
+VITE_INTERVIEW_API_KEY=your-chatanywhere-or-openai-key
+VITE_INTERVIEW_API_BASE_URL=https://api.chatanywhere.tech/v1
+VITE_INTERVIEW_MODEL=gpt-4o-mini
+
+# Option B: ChatAnywhere fallback (uncomment to use)
+# VITE_CHATANYWHERE_API_KEY=your-chatanywhere-key
+
+# Option C: DeepSeek fallback (uncomment to use)
+# VITE_DEEPSEEK_API_KEY=your-deepseek-key
+# VITE_DEEPSEEK_BASE_URL=https://api.deepseek.com/v1
+# VITE_DEEPSEEK_MODEL=deepseek-chat
+```
+
+## Edge Function secrets (not in `.env`)
+
+Edge Functions run in the Supabase Deno runtime, not in the browser. Their secrets are stored separately in Supabase — never in `.env`.
+
+<ParamField path="secret.OPENAI_API_KEY" type="string" required>
+  OpenAI API key used by all six Edge Functions (`optimizeResume`, `parseResume`, `parseJob`, `matchResumeJob`, `generateChatMessage`, `interviewAI`). Set this as a Supabase project secret, not an environment variable.
+</ParamField>
+
+Run the following command to set it (replace the placeholders):
+
+```bash
+supabase secrets set OPENAI_API_KEY=your-openai-api-key --project-ref your-project-ref
+```
+
+Your project ref is in **Supabase Dashboard → Settings → General → Project ID**.
+
+<Warning>
+Never set `OPENAI_API_KEY` as a `VITE_` variable. Doing so would embed your OpenAI key in the frontend bundle, exposing it to anyone who visits your site.
+</Warning>
